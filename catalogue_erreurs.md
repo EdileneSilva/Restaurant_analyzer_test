@@ -4,6 +4,93 @@ Un bloc par type d'erreur : description, exemple réel (extrait des fichiers can
 confirmés dans `pret_pour_audit/`), gravité pressentie, et si une règle existe déjà dans
 `audit_general.py` ou non. Base pour TT-06 (implémentation), TT-08 (seuils) et TT-09 (tests).
 
+## Index (règles numérotées, par ordre croissant — chercher avec `grep -n "^### N\."`)
+
+- 1. Lignes strictement dupliquées (`doublons`)
+- 2. Références en double, même prix (`references_doublon`)
+- 3. Unité de référence vide (`unite_ref_vide`)
+- 4. Unité de référence incohérente (`unite_ref`)
+- 5. Prix de référence incohérent (`prix_ref`)
+- 6. Unité de commande incohérente (`unite_cmd`)
+- 7. Prix de commande incohérent / inexpliqué (`prix_cmd`)
+- 8. Poids à l'unité de référence rempli automatiquement (`poids_rempli`)
+- 9. Valeurs manquantes (`valeurs_manquantes`)
+- 10. Contenant à double imbrication, unité de référence 'PC' imprécise (CAS 3)
+- 11. Ligne entièrement vide en fin de tableau (artefact Excel)
+- 12. Colonne d'en-tête sans nom
+- 13. Colonne obligatoire manquante dans le fichier
+- 14. Cellules fusionnées dans la zone d'en-tête (format BPU DQE)
+- 15. Bug de détection de colonne sur en-tête au texte différent (corrigé)
+- 16. Unité de référence = contenant + quantité, sans poids (ex: œufs "plateau de 60")
+- 17. Conditionnement vide pour un produit vendu au poids (CAS 2, "VRAC")
+- 18. Désignation fournisseur vide (prix renseigné malgré tout)
+- 19. Origine non reconnue ou ambiguë
+- 20. Poids à l'unité de référence écrit en texte libre au lieu d'un nombre
+- 21. Palette de couleurs consolidée (8 → 6, + 1 nouvelle)
+- 22. Le prix de référence (K) n'est JAMAIS écrit automatiquement
+- 23. Vocabulaire de récipients très étendu
+- 24. Formats de conditionnement supplémentaires reconnus
+- 25. "LOT DE N" : l'unité de commande ne garde que "LOT"
+- 26. Lignes et colonnes masquées (résidu de filtre Excel) réaffichées automatiquement
+- 27. Champs obligatoires / optionnels vides, signalés explicitement
+- 28. Même Désignation de l'article, mais Lot différent
+- 29. Rapport `.md` : catégories manquantes ou jamais remplies, corrigées
+- 30. Tolérance de ratio resserrée de 5 % à 2 %, puis réélargie à 3 %
+- 31. Bug corrigé — doublon complet qui ignorait la Désignation
+- 32. Bug corrigé — "pièce"/"pièce" jamais utilisé comme nom de récipient réel
+- 33. Mot de récipient non reconnu par la base : remplacement automatique (`audit_general.py` seulement)
+- 34. Format "BOITE N/M" reconnu comme catégorie de récipient à part entière
+- 35. "LOT DE N" : affinage et garde-fou contre la répétition
+- 36. Validation d'un "Poids à l'unité de référence" déjà rempli (nouveau — avant, seule la case VIDE était vérifiée)
+- 37. Bug corrigé — mauvaise suggestion "SAC" par défaut sur légumes/fruits quand un vrai récipient figurait dans un texte "sale"
+- 38. Bugs de double-commentaire corrigés (plusieurs cas indépendants)
+- 39. Performance — propriétés `max_column`/`max_row` d'openpyxl recalculées à chaque ligne
+- 40. `audit_general_commentaires.py` : liste d'exceptions mécaniques étendue
+- 41. ⚠️ Danger découvert en écrivant les tests (TT-09) — importer les deux scripts dans le même processus corrompt silencieusement leurs résultats
+- 42. Même unité des deux côtés → mêmes prix, sans exception (`verifie_coherence_unite_prix_identiques`)
+- 43. Conditionnement réduit à un nombre nu, sans unité ni récipient (`reconsidere_nombre_sans_unite`)
+- 44. Faux signalement de prix sur un contenant pluriel d'unités déjà vendues à l'unité
+- 45. Récipient d'une seule unité de référence : aucune correction proposée, dans aucun sens
+- 46. Prix à 0€ : alarme dédiée, et analyse de cohérence unité/prix désactivée pour la ligne
+- 47. Suggestions de prix reformulées : direction de la correction présentée comme incertaine
+- 48. "unité"/"UNITÉ" manquait de la table des catégories de commande ; "boîte"/"carton" ambigus
+- 49. Prix figé alors que le conditionnement décrit plusieurs pièces (vendu "à la pièce")
+- 50. Bug corrigé — format "BOITE N/M" jamais récupéré quand "boîte" est écrit avec son accent
+- 51. "Poids à l'unité de référence" en texte libre : silencieux quand c'est une simple conversion d'unité (`audit_general.py` seulement)
+- 52. "litre"/"kilo"/"kilogramme" (en toutes lettres) manquaient de la table des catégories de commande
+- 53. Origine non reconnue : message explicite sur l'hypothèse la plus probable (région française)
+- 54. Bug corrigé — faute de frappe sur "kg"/"litre" en Unité de commande jamais détectée
+- 55. Nouveau statut `incomplet` — fichier canonique auquel il manque une colonne structurelle
+- 56. Cas "contenant seul sans poids" (œufs) affiné : poids par calibre + prix confirmé avec confiance
+- 57. Colonne insérée par la règle n°55 sans aucune mise en forme
+- 58. Même contradiction que la règle n°16, trouvée dans le moteur partagé (`first_scripts/first_attempt_v2_prototype.py`)
+- 59. Casse exacte de deux mots acceptés par la base ("Poche"/"Unité"), jamais vérifiée lettre par lettre
+- 60. Taille des bulles de commentaire Excel, jusque-là fixe et trop petite pour le texte
+- 61. Conditionnement traité comme un diviseur/multiplicateur obligé du prix, même quand Unité de référence = Unité de commande (brutes) et prix déjà identiques
+- 62. Même contradiction sur un contenant nommé (pas une unité de poids), avec substitution automatique en plus du prix
+- 63. "Bib" (Bag-in-Box) non reconnu comme contenant, signalé à tort comme ne correspondant pas à l'emballage
+- 64. "Catégorie légume/fruit → SAC par défaut" appliquée à tort à un liquide embouteillé
+- 65. Messages D/K/L/M génériques qui jettent l'explication déjà écrite par la règle d'origine
+- 66. Comptage × poids d'un conditionnement jamais multiplié quand l'ordre ou le format est inhabituel
+- 67. Comptage du Conditionnement jamais confronté au poids/volume unitaire donné par la Désignation
+- 68. "PC"/"unité" avec un comptage abrégé non reconnu ('xNpc') : conversion KG proposée sans aucune base
+- 69. La taille de bulle (règle n°60) ne se voyait pas dans Excel desktop, et se perdait dès que le fichier était rouvert
+- 70. Préfixe "[Fournisseur N]" dans chaque commentaire, redondant avec la position de la cellule dans le fichier
+- 71. Police des commentaires fixée (Calibri, 8 puis 9 pt) et bulle recalculée en conséquence, hauteur proportionnelle au texte
+- 72. Bulle de commentaire encore trop haute une fois testée dans Excel (règle n°71) : calibration théorique remplacée par un retour direct
+- 73. `<x:Anchor>` (règle n°69) toujours calculé avec des largeurs de colonnes PAR DÉFAUT, fausses pour la plupart des colonnes réelles
+- 74. Règle n°73 a exposé un manque de hauteur déjà présent depuis la règle n°72 (masqué jusque-là par la largeur par défaut, trop généreuse)
+- 75. Largeur de bulle augmentée de 25% (demande explicite, sans attendre de test de l'assistant)
+- 76. Largeur encore trop étroite après la règle n°75 : +25% supplémentaire ; hauteur +10%
+- 77. Estimation en caractères/ligne (règles n°71-76) remplacée par une mesure réelle de la largeur du texte (Pillow + police Carlito)
+- 78. Marge fixe (règle n°77) pesant disproportionnellement sur les commentaires courts/moyens
+- 79. Règle n°78 trop agressive : texte TRONQUÉ (dernière ligne coupée) sur plusieurs colonnes
+- 80. Vraie cause de l'excès d'espace (E/M/R) : `<x:Anchor>` ignorait la largeur réelle des colonnes VOISINES (pas seulement la colonne du commentaire)
+- 81. Texte encore coupé sur un AUTRE poste Windows (écran différent) — colonnes I et M, largeur réelle pourtant correcte
+
+**En ajoutant une règle n°82+ : ajouter aussi une ligne ici**, dans l'ordre numérique, sinon
+l'index devient faux et inutile.
+
 ## Erreurs déjà couvertes par le code (`audit_general.py`)
 
 ### 1. Lignes strictement dupliquées (`doublons`)
