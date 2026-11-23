@@ -143,6 +143,25 @@ post-processes the raw `.xlsx` zip after `wb.save()`:
   read only that function's range with `offset`/`limit`.
 - Same for `catalogue_erreurs.md` — use its `## Index` (see below), don't read the whole file.
 
+## Produit séparé — Occit'Alim
+
+`app_occitalim.py` + `pretraitement_occitalim.py` + `mapping_colonnes_occitalim.md` forment un
+produit autonome, demandé explicitement à part du reste (« não quero que ele brigue com o que
+tem dos outros ») : transformer les fichiers Occit'Alim (marketplace régionale Occitanie pour la
+restauration collective — voir `Occit'Atlim/`, contient le seul échantillon fourni à ce jour,
+un fichier "CONSIGNES" avec 3 vraies lignes d'exemple) vers le format canonique, rien de plus.
+Règles de ce produit :
+- N'importe QUE `pretraitement.py` (en-têtes/largeurs/mise en forme, jugées stables) et
+  `causes_format.py` — jamais `audit_general.py`/`audit_general_commentaires.py`.
+- `app_occitalim.py` a sa propre charte graphique (rouge/vert/violet/jaune, relevée sur
+  `RDV Ianord - 091126.pdf`), différente de celle de `app.py` (IANORD, bleu).
+- Tout champ sans correspondance fiable côté source est laissé vide, jamais deviné (principe
+  explicitement différent de `pretraitement.py`/`traite_origine`, qui devine "France" par
+  défaut) — voir `mapping_colonnes_occitalim.md` pour le détail et les points encore ouverts
+  (ex. si "Départements Limitrophes" doit aussi compter comme Local).
+- À revalider dès qu'un vrai fichier catalogue (plusieurs centaines de lignes, pas seulement
+  l'échantillon "CONSIGNES" à 3 lignes) sera disponible.
+
 ## Key reference docs (read before changing related code)
 
 - `catalogue_erreurs.md` — numbered catalogue of every coherence rule coded in the audit

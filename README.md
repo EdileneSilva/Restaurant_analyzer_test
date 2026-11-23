@@ -74,6 +74,12 @@ fournisseurs qui ne sont pas déjà dans ce format.
   n'importe lequel des deux tests d'audit ci-dessus (voir US-07 dans `suivi_user_stories_01_08.md`).
 - `first_scripts/first_attempt_v2_prototype.py` — règles de cohérence déjà validées,
   réutilisées telles quelles par `audit_general.py` (import direct, ne pas supprimer).
+- `pretraitement_occitalim.py` / `app_occitalim.py` — produit séparé (demandé explicitement à
+  part, "não quero que ele brigue com o que tem dos outros") : transforme les fichiers Occit'Alim
+  (marketplace régionale Occitanie, restauration collective — voir `Occit'Atlim/`) vers le format
+  canonique, rien de plus. N'importe que `pretraitement.py`/`causes_format.py`, jamais
+  `audit_general.py`/`audit_general_commentaires.py`. Mapping détaillé et décisions :
+  `mapping_colonnes_occitalim.md`.
 
 ## Dossiers de données
 
@@ -116,6 +122,9 @@ Le détail fichier par fichier (source, date de réception, statut, anonymisatio
 - [`unites_commande_non_reconnues.md`](unites_commande_non_reconnues.md) — écart entre les
   unités tolérées par l'outil et celles réellement acceptées par la base de données
   d'intégration.
+- [`mapping_colonnes_occitalim.md`](mapping_colonnes_occitalim.md) — mapping colonne par colonne
+  pour le produit séparé Occit'Alim (`pretraitement_occitalim.py`/`app_occitalim.py`),
+  décisions prises et points encore ouverts.
 - [`mapping_colonnes_a_formater.md`](mapping_colonnes_a_formater.md) — version Markdown
   (suivie par git) de `mapping_colonnes_a_formater.xlsx` (non suivi : `.xlsx`, ignoré par
   `.gitignore`) : correspondance colonne par colonne entre le format canonique et chacun des
