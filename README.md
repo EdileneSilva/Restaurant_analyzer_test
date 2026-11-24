@@ -74,6 +74,13 @@ fournisseurs qui ne sont pas déjà dans ce format.
   n'importe lequel des deux tests d'audit ci-dessus (voir US-07 dans `suivi_user_stories_01_08.md`).
 - `first_scripts/first_attempt_v2_prototype.py` — règles de cohérence déjà validées,
   réutilisées telles quelles par `audit_general.py` (import direct, ne pas supprimer).
+- `agent_orchestrateur.py` — orchestration détection + formatage + audit en un seul appel
+  (US-09, IA-119) : `traite_fichier(nom_fichier, contenu)` enchaîne `pretraitement_auto.
+  detecte_statut` / `transforme_automatiquement` / `audit_pipeline.calcule_resultats` (enveloppés
+  en outils LangChain `@tool`, jamais réécrits) via un graphe LangGraph, et renvoie un état avec
+  `decision_finale` parmi `pret`/`a_corriger`/`non_formatable`/`erreur` — 100% déterministe,
+  aucun appel LLM. Testé par `test_agent_orchestrateur.py` (à lancer séparément des suites audit,
+  comme pour les autres tests qui importent `audit_general` — voir n°41).
 - `pretraitement_occitalim.py` / `app_occitalim.py` — produit séparé (demandé explicitement à
   part, "não quero que ele brigue com o que tem dos outros") : transforme les fichiers Occit'Alim
   (marketplace régionale Occitanie, restauration collective — voir `Occit'Atlim/`) vers le format

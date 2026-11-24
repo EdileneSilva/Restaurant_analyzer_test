@@ -162,6 +162,16 @@ Règles de ce produit :
 - À revalider dès qu'un vrai fichier catalogue (plusieurs centaines de lignes, pas seulement
   l'échantillon "CONSIGNES" à 3 lignes) sera disponible.
 
+## Orchestration — `agent_orchestrateur.py` (US-09, IA-119)
+
+Graphe LangGraph déterministe (aucun appel LLM) qui enchaîne détection + formatage + audit pour
+UN fichier, via 3 outils `@tool` qui enveloppent `pretraitement_auto.detecte_statut`/
+`transforme_automatiquement` et `audit_pipeline.calcule_resultats` sans les réécrire. Point
+d'entrée : `traite_fichier(nom_fichier, contenu) -> EtatTraitement`, `decision_finale` parmi
+`pret`/`a_corriger`/`non_formatable`/`erreur`. N'importe `audit_pipeline` (donc indirectement
+`audit_general`) : `test_agent_orchestrateur.py` doit être lancé séparément des deux suites
+d'audit, comme les autres fichiers qui importent `audit_general` (règle 3 / n°41).
+
 ## Key reference docs (read before changing related code)
 
 - `catalogue_erreurs.md` — numbered catalogue of every coherence rule coded in the audit
