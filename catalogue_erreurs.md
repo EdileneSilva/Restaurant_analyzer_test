@@ -87,6 +87,7 @@ confirmés dans `pret_pour_audit/`), gravité pressentie, et si une règle exist
 - 79. Règle n°78 trop agressive : texte TRONQUÉ (dernière ligne coupée) sur plusieurs colonnes
 - 80. Vraie cause de l'excès d'espace (E/M/R) : `<x:Anchor>` ignorait la largeur réelle des colonnes VOISINES (pas seulement la colonne du commentaire)
 - 81. Texte encore coupé sur un AUTRE poste Windows (écran différent) — colonnes I et M, largeur réelle pourtant correcte
+- 82. Abréviations d'Unité de commande déjà acceptées par la base ('C', 'SACH', 'BTL', 'BID', 'BARQ', 'PCE') signalées à chaque fois comme une incohérence
 
 **En ajoutant une règle n°82+ : ajouter aussi une ligne ici**, dans l'ordre numérique, sinon
 l'index devient faux et inutile.
@@ -1851,3 +1852,46 @@ sans raison identifiée, c'est un signal de régression à investiguer — voir
 > strictement identiques. La règle n°62 (même jour, cas "Colis"/PAQUET sur POMONA EPISAVEUR —
 > LOT 7, hors des 7 fichiers de référence) n'a entraîné AUCUN changement de total sur ces 7
 > fichiers.
+
+### 82. Abréviations d'Unité de commande déjà acceptées par la base ('C', 'SACH', 'BTL', 'BID', 'BARQ', 'PCE') signalées à chaque fois comme une incohérence
+
+Signalé par l'utilisatrice le 2026-11-27, après avoir passé un fichier réel (INTEGRATION
+COMPLETE LOIRET, hors de `pret_pour_audit/`) dans Streamlit : la colonne Unité de commande
+contient par centaines des codes courts déjà acceptés par la base (feuille "Unités" du fichier
+de référence métier) — 'C' (143 occurrences), 'SACH' (64), 'BTL' (20), 'PCE' (118), 'BARQ' (3),
+'BID' (1) — mais le code les traitait comme une incohérence à chaque fois qu'ils apparaissaient,
+générant le commentaire "D'après l'emballage, l'unité de commande semble plutôt être 'X' (ici :
+'Y')" même quand X et Y désignent le même récipient.
+
+Cause : `ABREVIATIONS_CONTENANT_RECONNUES` (dans `audit_general.py` ET
+`audit_general_commentaires.py` — dictionnaire dupliqué, les deux fichiers ne peuvent jamais
+être importés ensemble, voir règle n°41) ne contenait qu'une seule entrée (`{"bqt":
+"barquette"}`), utilisée pour reconnaître silencieusement qu'une abréviation déjà écrite
+correspond au bon récipient. Les autres abréviations réellement utilisées dans des fichiers
+réels n'y étaient jamais ajoutées. De plus, cette vérification n'était faite qu'à 2 des 5-6
+endroits du code qui génèrent ce type de commentaire — 3 autres endroits (la branche
+`mot_ext_imbrique`, la branche `mot_piece`, et la vérification finale `verifie_unite_commande_
+etendue`) changeaient/signalaient la cellule sans jamais consulter ce dictionnaire.
+
+Corrigé : complété `ABREVIATIONS_CONTENANT_RECONNUES` avec `c`→carton, `sach`→sachet,
+`btl`→bouteille, `bid`→bidon, `barq`→barquette, `pce`→piece (même entrée dans les deux
+fichiers), et ajouté la même vérification (silence si l'abréviation déjà écrite correspond au
+récipient trouvé dans le Conditionnement) aux 3 endroits qui ne la faisaient pas encore, dans
+`audit_general.py` ET `audit_general_commentaires.py`.
+
+Validé sur le fichier réel LOIRET (1057 lignes, hors `pret_pour_audit/`) : comparaison stricte
+avant/après sur les 2 moteurs — seules 62 cellules changent de comportement par moteur (124 au
+total), toutes des cas où l'abréviation correspondait déjà au Conditionnement (le nouveau
+commentaire redondant disparaît ; `audit_general_commentaires.py` écrit même directement le mot
+en entier, silencieusement, pour les cas où tout concorde exactement — même mécanisme déjà
+existant pour "BQT"). Les cas où l'abréviation NE correspond PAS au Conditionnement (ex: 'BTL'
+avec Conditionnement "Colis de 12 bouteilles", qui se commande par colis, pas par bouteille)
+restent signalés à raison — pas une régression. Repéré en même temps, mais HORS PÉRIMÈTRE de
+cette correction : les formats de boîte abrégés ('B5/1', 'B3/1', 'B4/4'...) perdent leur chiffre
+et deviennent 'BOITE' générique (bug séparé dans `reconsidere_format_boite`), et les
+Conditionnements écrits sans espace ('6x1piece', '16x1barquette') ne sont pas reconnus par
+l'extraction de mot-contenant — à traiter séparément.
+
+Les 3 suites de non-régression passent sans changement de total (les 7 fichiers de
+`pret_pour_audit/` ne contiennent aucune de ces abréviations courtes). Docker reconstruit, HTTP
+200 vérifié.

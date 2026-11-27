@@ -224,8 +224,14 @@ EQUIVALENTS_OFFICIELS_BASE = {
 # Abréviations déjà utilisées telles quelles dans certains fichiers sources (ex: le fichier
 # MDC abrège systématiquement "barquette" en "BQT") — on uniformise vers le mot en entier
 # (standardisation voulue), mais SANS marquer la cellule : ce n'est pas une incohérence,
-# juste une autre façon d'écrire la même chose.
-ABREVIATIONS_CONTENANT_RECONNUES = {"bqt": "barquette"}
+# juste une autre façon d'écrire la même chose. Complétée le 2026-11-27 (fichier réel LOIRET,
+# 'C'/'SACH'/'BTL'/'BID'/'BARQ'/'PCE' trouvés par centaines dans la colonne Unité de commande) :
+# ces codes courts sont déjà des unités acceptées par la base (feuille "Unités" du fichier de
+# référence métier), pas des fautes de frappe à signaler à chaque fois.
+ABREVIATIONS_CONTENANT_RECONNUES = {
+    "bqt": "barquette", "c": "carton", "sach": "sachet", "btl": "bouteille",
+    "bid": "bidon", "barq": "barquette", "pce": "piece",
+}
 
 # "SV" / "S/V" (sous-vide) apparaît comme mot inséré entre le récipient et sa quantité
 # ('PIECE SV DE 7 KG') — on le retire avant toute analyse du Conditionnement, ce qui
@@ -1177,10 +1183,15 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
                 l_novo = motor.CONTENANT_ABREGE.get(mot_ext_imbrique, mot_ext_imbrique.upper())
                 if motor.normalise_texte(l_novo) != motor.normalise_texte(unite_cmd):
                     r.nouveau_l = l_novo
-                    r.couleur_l = motor.COULEUR_UNITE_TRANSFORMEE
-                    r.commentaire_l = (
-                        f"Unité de commande changée en '{l_novo}' d'après le conditionnement "
-                        f"('{conditionnement}').")
+                    # Abréviation déjà reconnue du bon récipient (ex: 'C' pour 'carton') :
+                    # uniformise en silence, pas une incohérence.
+                    abrege_reconnu = ABREVIATIONS_CONTENANT_RECONNUES.get(
+                        motor.normalise_texte(unite_cmd))
+                    if abrege_reconnu != mot_ext_imbrique:
+                        r.couleur_l = motor.COULEUR_UNITE_TRANSFORMEE
+                        r.commentaire_l = (
+                            f"Unité de commande changée en '{l_novo}' d'après le conditionnement "
+                            f"('{conditionnement}').")
 
         if (candidat_ok is not None and candidat_ok == total_pieces
                 and mot_piece in (None, "lot")
@@ -1208,10 +1219,15 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
             l_novo = motor.CONTENANT_ABREGE.get(mot_piece, mot_piece.upper())
             if motor.normalise_texte(l_novo) != motor.normalise_texte(unite_cmd):
                 r.nouveau_l = l_novo
-                r.couleur_l = motor.COULEUR_UNITE_TRANSFORMEE
-                r.commentaire_l = (
-                    f"Unité de commande changée en '{l_novo}' d'après le conditionnement "
-                    f"('{conditionnement}').")
+                # Abréviation déjà reconnue du bon récipient (ex: 'SACH' pour 'sachet') :
+                # uniformise en silence, pas une incohérence.
+                abrege_reconnu = ABREVIATIONS_CONTENANT_RECONNUES.get(
+                    motor.normalise_texte(unite_cmd))
+                if abrege_reconnu != mot_piece:
+                    r.couleur_l = motor.COULEUR_UNITE_TRANSFORMEE
+                    r.commentaire_l = (
+                        f"Unité de commande changée en '{l_novo}' d'après le conditionnement "
+                        f"('{conditionnement}').")
 
         if poids_piece and not poids_ref:
             # Le poids d'UNE pièce est écrit explicitement dans le conditionnement (ex: 'DE
@@ -3253,14 +3269,19 @@ def audite_fournisseur(ws, ws_valeurs, ligne, designation, unite_ref, poids_ref,
             abrege = motor.CONTENANT_ABREGE.get(mot_trouve, mot_trouve.upper()) if mot_trouve else None
             cel_l = ws.cell(row=ligne, column=fournisseur["unite_cmd"])
             if abrege and motor.normalise_texte(abrege) != base_cmd_actuelle:
-                marque(cel_l, motor.COULEUR_UNITE_TRANSFORMEE, fournisseur["nom"],
-                       f"D'après l'emballage, l'unité de commande semble plutôt être "
-                       f"'{abrege}'.")
+                # Abréviation déjà reconnue du bon récipient (ex: 'BTL' pour 'bouteille') :
+                # pas une incohérence, rien à signaler.
+                abrege_reconnu = ABREVIATIONS_CONTENANT_RECONNUES.get(base_cmd_actuelle)
+                if abrege_reconnu != mot_trouve:
+                    marque(cel_l, motor.COULEUR_UNITE_TRANSFORMEE, fournisseur["nom"],
+                           f"D'après l'emballage, l'unité de commande semble plutôt être "
+                           f"'{abrege}'.")
+                    total += 1
             else:
                 marque(cel_l, motor.COULEUR_A_VERIFIER, fournisseur["nom"],
                        "L'unité de commande ne semble pas correspondre à l'emballage — à "
                        "vérifier à la main.")
-            total += 1
+                total += 1
 
     col_origine = fournisseur.get("origine")
     if col_origine:
