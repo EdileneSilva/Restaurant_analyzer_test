@@ -96,6 +96,8 @@ confirmés dans `pret_pour_audit/`), gravité pressentie, et si une règle exist
 - 88. Conditionnement 'CT X 160 PC 25 G' (compte collé au mot 'PC', sans second 'x') jamais reconnu : ni le poids rempli, ni le prix confirmé, ni l'unité de commande corrigée
 - 89. Le ratio Prix commande ÷ Prix référence n'était pas toujours affiché dans les commentaires qui comparent les deux prix
 - 90. La règle "même unité + même prix = accepté" (n°85) n'acceptait que l'égalité de TEXTE brut ('PC' ≠ 'PCE'/'PIECE'/'PU'), pas la même catégorie "vente à la pièce"
+- 91. `verifie_unite_commande_etendue` ne reconnaissait que 'boite'/'carton' (sous condition) comme compatibles avec une vente à la pièce — jamais 'plaque'/'barquette'/'caisse'/'seau'/'bouteille'/'paquet'...
+- 92. Règle n°88 : l'Unité de référence était forcée vers 'PC' même quand elle était déjà 'KG'/'L' (un choix déjà valide et cohérent) ; un 2e bug découvert en corrigeant celui-ci, qui écrasait quand même l'Unité de commande dans ce cas
 
 **En ajoutant une règle n°82+ : ajouter aussi une ligne ici**, dans l'ordre numérique, sinon
 l'index devient faux et inutile.
@@ -2344,13 +2346,16 @@ Corrigé en deux temps :
 1. Ajout de `"pce": "pc"` à la surcharge de `motor.CATEGORIES_COMMANDE` (même endroit et même
    logique que l'ajout précédent de `"unite": "pc"`, catalogue n°entrée précédente sur ce
    dictionnaire) — 'pce' est déjà reconnu comme abréviation de "pièce" ailleurs
-   (`ABREVIATIONS_CONTENANT_RECONNUES`), mais manquait spécifiquement ici. Corrige aussi, en
-   bonus, le cas particulier relevé dans la règle n°88 (ligne 148, le mot "plaque" dans la
-   Désignation déclenchait à tort `verifie_unite_commande_etendue` car cette fonction utilise
-   aussi `categorie_commande`).
+   (`ABREVIATIONS_CONTENANT_RECONNUES`), mais manquait spécifiquement ici.
 2. Le garde-fou de la règle n°85 accepte désormais l'égalité de texte OU l'égalité de catégorie
    "pc" (`motor.categorie_commande(unite_ref) == motor.categorie_commande(unite_cmd) == "pc"`),
    dans les deux fichiers `audit_general.py`/`audit_general_commentaires.py`.
+
+Correction apportée ici (2026-11-30, après coup) : cette entrée affirmait à tort que ce correctif
+réglait "en bonus" le cas particulier de la ligne 148 (le mot "plaque" dans la Désignation,
+relevé dans la règle n°88) — affirmation non vérifiée avant d'être écrite, et fausse : testé a
+posteriori, la ligne 148 restait inchangée. La cause réelle, distincte, est documentée et
+corrigée dans la règle n°91 ci-dessous.
 
 Validé : diff cellule à cellule avant/après sur les 7 fichiers réels de `pret_pour_audit/` + le
 fichier réel LOIRET complet, les deux moteurs séparément — 186 cellules changent au total, 93
@@ -2364,3 +2369,103 @@ pour la règle n°85) : `groupement 3` (224,1024)→(217,1017), `groupement comm
 (744,1295)→(744,1287), `MDC_IMPORT_MARCHE` (166,677)→(166,676) ; côté "commentaires" :
 `groupement 3` 987→980, `groupement commun` 952→944, `MDC_IMPORT_MARCHE` 700→699. Docker
 reconstruit, HTTP 200 vérifié.
+
+### 91. `verifie_unite_commande_etendue` ne reconnaissait que 'boite'/'carton' (sous condition) comme compatibles avec une vente à la pièce — jamais 'plaque'/'barquette'/'caisse'/'seau'/'bouteille'/'paquet'...
+
+Suite directe de la règle n°90 : l'utilisatrice a demandé pourquoi la ligne 148 (LOIRET,
+"ct x 10 pc 250 g", "Plaque de pain de mie 250g") affichait encore 'CARTON' en Unité de commande
+après la règle n°90. Vérification faite (chose que j'aurais dû faire AVANT d'écrire l'entrée
+n°90, voir la correction ajoutée ci-dessus) : la règle n°90 ne suffisait pas, un second problème,
+distinct, restait entier.
+
+Cause : `_pc_compatible` (utilisée par `verifie_unite_commande_etendue`, la vérification finale
+qui compare l'Unité de commande au premier mot de récipient trouvé dans le Conditionnement ou la
+Désignation) n'acceptait SANS CONDITION que les mots 'pièce'/'piece'/'pot'/'sachet', et
+'boite'/'carton' seulement si le texte ne montre pas qu'ils groupent plusieurs pièces (ex:
+'carton de 6 boîtes'). Tout autre mot de récipient connu (dont 'plaque') était toujours traité
+comme incompatible, même seul, sans aucun compte à côté — "Plaque de pain de mie 250g" ne
+contient aucun groupement, c'est juste le nom du produit, mais le mot "plaque" suffisait à faire
+échouer la vérification.
+
+Recherche exhaustive dans les 7 fichiers de référence + LOIRET (toutes lignes où l'Unité de
+commande est de catégorie "pc") : 82 lignes se font signaler par cette vérification, réparties
+sur seulement 23 Conditionnements uniques. Revue un par un avant d'implémenter (demandé par
+l'utilisatrice, qui a choisi la généralisation complète après avoir vu le risque) :
+- 20 des 23 sont des récipients d'UNE seule unité, vendus/comptés à la pièce (ex: 'barquette de
+  250 gr', 'bouteille de 1 kg', 'plaquette de 250 gr', 'seau de 5 kg', les formats "ct x N pc
+  ..." de la règle n°88, les caisses/clayettes CONSIGNÉES de yaourts où le mot "de N" ne suit pas
+  immédiatement le récipient) — tous doivent cesser d'être signalés.
+- 2 des 23 continuent, à raison, d'être signalés même après généralisation ('cageot de 12
+  bottes', 'colis de 2 x 2,3 kg' — le texte confirme un vrai groupement).
+- 1 cas ambigu relevé et signalé à l'utilisatrice sans le corriger spécifiquement : 3 lignes
+  LOIRET (1035-1037, "Colis au kg", Désignation "Filet mignon de porc bio"/"Roti filet de porc
+  bio...") cessent elles aussi d'être signalées, mais via une correspondance qui semble fortuite
+  — le mot "filet" dans "Filet mignon" n'a rien à voir avec un récipient (c'est une pièce de
+  viande), et "Colis au kg" lui-même dit explicitement que le prix est AU KILO, ce qui est en
+  tension avec une Unité de commande 'PIECE'. Laissé tel quel (comportement déjà identique à
+  avant pour les 80 autres lignes, et ce point touche une faiblesse préexistante — la recherche
+  de mots de récipient ne tient pas compte des limites de mot, "filet" dans "filet mignon" est
+  trouvé comme s'il s'agissait du récipient "filet" — non corrigée ici, hors demande).
+
+Corrigé en généralisant `_pc_compatible` (les deux fichiers `audit_general.py`/
+`audit_general_commentaires.py`) : au lieu de ne considérer que 'boite'/'carton' comme candidats
+conditionnels, TOUS les mots de récipient trouvés (sauf les 4 toujours-compatibles) passent
+désormais par la même vérification "groupe-t-il plusieurs pièces ?" (`_boite_ou_carton_groupe_
+plusieurs_pieces`, déjà générique dans son implémentation malgré son nom).
+
+Validé : diff cellule à cellule avant/après sur les 7 fichiers réels de `pret_pour_audit/` + le
+fichier réel LOIRET complet, les deux moteurs séparément — 72 cellules changent par moteur (144
+au total), sur 6 des 8 fichiers (tous sauf `groupement 1` et `MDC_IMPORT_MARCHE`, qui n'ont aucun
+de ces motifs). Les 67 changements de valeur sont tous des retours à l'Unité de commande
+D'ORIGINE du fichier (ex: 'CARTON'→'PIECE'/'PCE', 'PLATEAU'→'PIECE', 'BOUTEILLE'→'PIECE',
+'PAQUET'→'PIECE'), jamais une nouvelle transformation inattendue. Totaux de non-régression mis à
+jour et documentés (date + raison) dans les deux fichiers de test : `groupement 2` 878→871,
+`groupement 3` 1017→1007, `groupement 4` 1003→993, `groupement 5` 889→865, `groupement commun`
+1287→1280 (moteur "complet") ; mêmes fichiers côté "commentaires" : 827→820, 980→970, 955→945,
+864→840, 944→937. Les lignes avec incohérence (`lignes_avec_incoherence`) ne changent pour aucun
+fichier — seules des cellules supplémentaires à l'intérieur de lignes déjà signalées pour
+d'autres raisons disparaissent. Docker reconstruit, HTTP 200 vérifié.
+
+### 92. Règle n°88 : l'Unité de référence était forcée vers 'PC' même quand elle était déjà 'KG'/'L' (un choix déjà valide et cohérent) ; un 2e bug découvert en corrigeant celui-ci, qui écrasait quand même l'Unité de commande dans ce cas
+
+Signalé par l'utilisatrice le 2026-11-30, sur les mêmes lignes LOIRET que la règle n°88 (148,
+150, 159...) : "o preço por quilo esta certo, e o preço da commande por piece esta certo, e para
+isso estar certo a unite de referencia tem que ser por quilo". Vérifié sur la ligne 148 : Prix de
+référence 8,93€/kg (un prix au kilo tout à fait plausible pour du pain de mie), Prix de commande
+2,23€ pour l'Unité de commande 'PCE' — 2,23 ÷ 8,93 = 0,25, qui correspond exactement au poids
+d'UNE pièce (250 g). Les deux prix sont déjà cohérents entre eux via ce facteur : rien ne
+justifiait de changer l'Unité de référence, qui était déjà un choix valide ('KG').
+
+Cause : la règle n°88 forçait `resultat.nouveau_d = "PC"` inconditionnellement dès que le ratio
+confirmait le poids d'une pièce, sans vérifier si l'Unité de référence d'origine était déjà une
+unité BPU valide (kg/L) — contrairement à la règle symétrique "ratio ≈ 1" (juste en dessous dans
+le même fichier), qui ne force D vers 'PC' QUE si l'unité d'origine n'est pas déjà kg/L. Vérifié
+sur les 13 lignes concernées par la règle n°88 : les 13 avaient une Unité de référence D'ORIGINE
+déjà 'KG' — aucune n'avait besoin de changer.
+
+Corrigé en ajoutant la même condition que pour "ratio ≈ 1" : `nouveau_d` (et la colonne E, qui ne
+concerne que les unités comptées, jamais une unité déjà au poids/volume) ne sont renseignés que
+si l'Unité de référence d'origine n'est pas déjà 'KG'/'L'/'LITRE'.
+
+Un 2e bug, distinct, a été découvert EN VALIDANT ce premier correctif (ligne 174, "ct x 8 pc 1.12
+kg", Flan en bande 1kg) : renvoyer un `Resultat()` "vide" (rien à signaler, cas déjà cohérent) ne
+suffisait pas à empêcher `reconsidere_contenant_texte_libre` (le dernier recours générique, plus
+loin dans le pipeline) de reprendre sa PROPRE recherche libre dans le texte et d'écraser quand
+même l'Unité de commande ('PCE' → 'CARTON') — car le nombre "1.12" (le poids d'une pièce, déjà
+utilisé par la règle n°88 pour confirmer la cohérence) est aussi retrouvé indépendamment par
+cette recherche libre, qui n'a aucune idée qu'une règle plus précoce a déjà tranché la question.
+Corrigé en ajoutant un signal dédié (`resultat.ratio_pc_deja_confirme`), posé par la règle n°88
+dès que le ratio confirme la cohérence (que D change ou non), et vérifié par le garde-fou de
+`reconsidere_contenant_texte_libre` — même principe que `couleur_l is not None`, déjà utilisé
+pour un cas analogue (règles n°86/87), mais nécessaire ici en plus car aucune couleur n'est posée
+quand rien ne change.
+
+Validé : diff cellule à cellule avant/après sur les 7 fichiers réels de `pret_pour_audit/` + le
+fichier réel LOIRET complet, les deux moteurs séparément — **aucune des 7 fichiers de référence
+ne change**. Sur LOIRET : exactement les 13 lignes de la règle n°88 changent, 26 cellules par
+moteur, seulement en colonnes D (PC→KG, retour à l'Unité de référence d'origine) et E (vidée,
+puisqu'elle ne concerne plus une unité comptée) — **la colonne L ne change plus du tout** (avant
+ce correctif, la ligne 174 en particulier montrait encore un changement incorrect en L).
+Confirmé explicitement que la ligne 237 (seule anomalie réelle de la règle n°88, qui ne
+correspond à aucun candidat) reste inchangée et correctement signalée. Les 3 suites de
+non-régression passent sans changement de total. Docker reconstruit, HTTP 200 vérifié.

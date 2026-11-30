@@ -38,14 +38,19 @@ DOSSIER_REFERENCE = audit_general.DOSSIER_ENTREE
 # régression à investiguer — pas à corriger en silence en changeant juste le chiffre ici.
 TOTAUX = {
     "2026 09 22 Base article groupement 1.xlsx": (173, 799),
-    "2026 09 22 Base article groupement 2.xlsx": (293, 878),
+    # (293, 878) -> (293, 871) le 2026-11-30 — voir règle n°91 ci-dessous.
+    "2026 09 22 Base article groupement 2.xlsx": (293, 871),
     # groupement 3 : (224, 1024) -> (217, 1017) le 2026-11-30 — voir règle n°90 ci-dessous.
-    "2026 09 22 Base article groupement 3.xlsx": (217, 1017),
-    "2026 09 22 Base article groupement 4.xlsx": (191, 1003),
-    "2026 09 22 Base article groupement 5.xlsx": (219, 889),
+    # (217, 1017) -> (217, 1007) le 2026-11-30 — voir règle n°91 ci-dessous.
+    "2026 09 22 Base article groupement 3.xlsx": (217, 1007),
+    # (191, 1003) -> (191, 993) le 2026-11-30 — voir règle n°91 ci-dessous.
+    "2026 09 22 Base article groupement 4.xlsx": (191, 993),
+    # (219, 889) -> (219, 865) le 2026-11-30 — voir règle n°91 ci-dessous.
+    "2026 09 22 Base article groupement 5.xlsx": (219, 865),
     # groupement commun : (748, 1299) -> (744, 1295) le 2026-11-30 — voir règle n°85 ci-dessous.
     # (744, 1295) -> (744, 1287) le 2026-11-30 — voir règle n°90 ci-dessous.
-    "2026 09 22 Base article groupement commun.xlsx": (744, 1287),
+    # (744, 1287) -> (744, 1280) le 2026-11-30 — voir règle n°91 ci-dessous.
+    "2026 09 22 Base article groupement commun.xlsx": (744, 1280),
     # MDC_IMPORT_MARCHE : (193, 721) -> (191, 704) le 2026-11-13 — demandé par l'utilisatrice :
     # quand Unité de référence = Unité de commande D'ORIGINE (même mot) ET Prix de référence =
     # Prix de commande, la quantité lue dans le Conditionnement ne doit plus être traitée comme
@@ -68,6 +73,12 @@ TOTAUX = {
 # traitement générique, qui signalait à tort une incohérence ET renommait l'Unité de commande
 # vers le récipient du Conditionnement (trompeur quand le prix ne couvre qu'UNE pièce, pas tout
 # le récipient). Voir catalogue_erreurs.md, règle n°90, pour le détail et l'exemple réel.
+#
+# Règle n°91 (2026-11-30) : `_pc_compatible` (utilisée par `verifie_unite_commande_etendue`)
+# n'acceptait que 'pièce'/'piece'/'pot'/'sachet' sans condition, et 'boite'/'carton' seulement
+# s'ils ne groupent pas plusieurs pièces — généralisée à N'IMPORTE QUEL mot de récipient connu
+# (barquette, caisse, plaque, seau, bouteille, paquet...), avec la même condition "ne groupe pas
+# plusieurs pièces". Voir catalogue_erreurs.md, règle n°91.
 
 
 def _total_cellules_marquees(stats):

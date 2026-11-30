@@ -961,8 +961,17 @@ def reconsidere_contenant_texte_libre(resultat, unite_ref, unite_cmd, conditionn
     vérification sur L sans proposer de nouvelle valeur (ex: 'CARTON DE 4 X 2,5 KG' avec Unité
     de commande 'SACH' — voir plus haut dans _traite_ligne_etendue_nucleo) — ce dernier recours,
     plus générique, écraserait sinon cette question déjà posée avec sa propre lecture, moins
-    précise. Corrigé le 2026-11-30."""
+    précise. Corrigé le 2026-11-30.
+
+    `getattr(resultat, "ratio_pc_deja_confirme", False)` couvre un 3e cas, découvert le
+    2026-11-30 (catalogue n°92) : le ratio a déjà confirmé que l'Unité de commande est cohérente
+    (format "CT X N PC QTY", voir plus haut) SANS qu'aucune couleur/valeur ne soit posée (rien à
+    signaler, l'Unité de référence reste KG/L) — un `Resultat()` qui reste "vide" dans ce cas
+    précis ne suffit pas à bloquer ce dernier recours, qui peut retomber sur la MÊME quantité
+    (ex: '1.12' dans 'ct x 8 pc 1.12 kg') via sa propre recherche libre et écraser l'Unité de
+    commande avec une conclusion redondante, moins précise."""
     if (resultat.nouveau_l is not None or resultat.couleur_l is not None
+            or getattr(resultat, "ratio_pc_deja_confirme", False)
             or not conditionnement or not prix_ref or not prix_cmd):
         return
     mot = mot_contenant_dans_conditionnement(conditionnement)
@@ -1573,31 +1582,54 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
                 # trouvé ('pot') EST la pièce vendue (le renommer en Unité de commande est donc
                 # correct), ici 'mot' ne désigne que l'EMBALLAGE extérieur : le reprendre en
                 # Unité de commande serait trompeur (le prix ne couvre pas tout le carton, juste
-                # une pièce). L'Unité de référence devient 'PC' (comme le ratio ≈ 1 ci-dessous),
-                # mais l'Unité de commande reste telle quelle (déjà à la pièce, catégorie confirmée
-                # plus haut) — pas de renommage vers le récipient extérieur. Demandé le
+                # une pièce). L'Unité de commande reste telle quelle (déjà à la pièce, catégorie
+                # confirmée plus haut) — pas de renommage vers le récipient extérieur. Demandé le
                 # 2026-11-30 (fichier LOIRET, ex. ligne 148 : 'ct x 10 pc 250 g', ratio = 2.23 ÷
                 # 8.93 = 0.25, correspond exactement au poids d'UNE pièce, pas aux 2,5 kg du
                 # carton de 10).
+                #
+                # L'Unité de référence (D), elle, ne devient 'PC' QUE si elle n'est pas déjà une
+                # unité BPU valide (kg/L) — si D est déjà 'KG'/'L' (ex: 8,93€/kg, un prix de
+                # référence tout à fait plausible pour le produit), elle reste inchangée, SANS
+                # aucun signalement : K (prix au kg) et M (prix à la pièce) sont déjà cohérents
+                # entre eux via le poids d'une pièce, rien à corriger. Erreur corrigée le
+                # 2026-11-30 (la version précédente de cette règle forçait D vers 'PC' même dans
+                # ce cas, alors que 'KG' était le bon choix — relevé par l'utilisatrice sur les
+                # mêmes lignes 148/150/159... : "para isso estar certo a unite de referencia tem
+                # que ser por quilo"). Même logique que le cas "ratio ≈ 1" juste en dessous, qui
+                # ne force D vers 'PC' que si l'unité d'origine n'est pas déjà kg/L.
                 if (m_n is not None and m_n.re is RE_CONTENANT_PUIS_MULT_PC
                         and abs(ratio_prix - quantite) <= tolerance_qte):
                     r = motor.Resultat()
-                    r.nouveau_d = "PC"
-                    if base_ref_norm_precoce not in ("pc", "pièce", "piece", "unite", "unité"):
-                        r.couleur_d = motor.COULEUR_UNITE_TRANSFORMEE
-                        r.commentaire_d = (
-                            f"Unité de référence changée de '{unite_ref}' vers 'PC' : le ratio "
-                            f"Prix commande ÷ Prix référence ({prix_cmd} ÷ {prix_ref} = "
-                            f"{round(ratio_prix, 3)}) correspond au poids d'UNE pièce du "
-                            f"conditionnement ('{conditionnement}'), pas au poids total du "
-                            f"récipient entier — le produit est vendu/payé à la pièce.")
-                    if not poids_ref:
-                        r.nouveau_e = round(quantite, 3)
-                        r.explication_e = (
-                            f"Poids à l'unité de référence renseigné à {round(quantite, 3)} "
-                            f"{base} d'après le conditionnement ('{conditionnement}') : le ratio "
-                            f"Prix commande ÷ Prix référence ({prix_cmd} ÷ {prix_ref} = "
-                            f"{round(ratio_prix, 3)}) confirme ce poids pour UNE pièce.")
+                    # Protège contre reconsidere_contenant_texte_libre (dernier recours générique
+                    # plus bas) : sans ce signal, quand D reste KG/L (rien à afficher), un retour
+                    # de Resultat() "vide" ne l'empêche PAS de reprendre sa propre recherche libre
+                    # et d'écraser l'Unité de commande avec une conclusion moins précise — trouvé
+                    # le 2026-11-30 (ligne 174, 'ct x 8 pc 1.12 kg' : le nombre "1.12" déjà utilisé
+                    # ici est retrouvé une seconde fois par cette recherche libre, qui renomme
+                    # alors l'Unité de commande vers 'CARTON' comme si de rien n'était).
+                    r.ratio_pc_deja_confirme = True
+                    if base_ref_norm_precoce not in ("kg", "l", "litre"):
+                        r.nouveau_d = "PC"
+                        if base_ref_norm_precoce not in ("pc", "pièce", "piece", "unite", "unité"):
+                            r.couleur_d = motor.COULEUR_UNITE_TRANSFORMEE
+                            r.commentaire_d = (
+                                f"Unité de référence changée de '{unite_ref}' vers 'PC' : le "
+                                f"ratio Prix commande ÷ Prix référence ({prix_cmd} ÷ {prix_ref} = "
+                                f"{round(ratio_prix, 3)}) correspond au poids d'UNE pièce du "
+                                f"conditionnement ('{conditionnement}'), pas au poids total du "
+                                f"récipient entier — le produit est vendu/payé à la pièce.")
+                        # Poids à l'unité de référence (E) : ne concerne que les unités comptées
+                        # (D devenu 'PC' ci-dessus) — jamais une unité déjà au poids/volume (D
+                        # resté 'KG'/'L'), où cette colonne n'a pas de sens (voir
+                        # reconsidere_poids_piece_existant, même garde-fou).
+                        if not poids_ref:
+                            r.nouveau_e = round(quantite, 3)
+                            r.explication_e = (
+                                f"Poids à l'unité de référence renseigné à {round(quantite, 3)} "
+                                f"{base} d'après le conditionnement ('{conditionnement}') : le "
+                                f"ratio Prix commande ÷ Prix référence ({prix_cmd} ÷ {prix_ref} = "
+                                f"{round(ratio_prix, 3)}) confirme ce poids pour UNE pièce.")
                     return r
 
                 # Ratio ≈ 1 (prix de commande = prix de référence) avec une unité de référence
@@ -2521,13 +2553,18 @@ def _boite_ou_carton_groupe_plusieurs_pieces(mot, texte_combine):
 def _pc_compatible(trouve, texte_combine):
     """Les mots trouvés dans Conditionnement+Désignation sont-ils compatibles avec une Unité
     de commande à la pièce/l'unité ('pc') ? 'pièce'/'piece'/'pot'/'sachet' le sont toujours ;
-    'boite'/'carton' seulement s'ILS NE GROUPENT PAS plusieurs pièces (voir
-    _boite_ou_carton_groupe_plusieurs_pieces) — si AU MOINS un des deux groupe réellement
-    (ex: 'carton de 6 boîtes'), ce n'est plus compatible, même si l'autre mot, pris isolément,
-    semblait l'être (ex: 'boite' seul, sans son propre nombre, dans ce même texte)."""
+    n'importe quel AUTRE mot de récipient connu (boite/carton/barquette/caisse/plaque/seau/
+    bouteille...) seulement s'IL NE GROUPE PAS plusieurs pièces (voir
+    _boite_ou_carton_groupe_plusieurs_pieces, qui malgré son nom s'applique à n'importe quel mot)
+    — si AU MOINS un des mots trouvés groupe réellement (ex: 'carton de 6 boîtes', 'cageot de 12
+    bottes'), ce n'est plus compatible, même si un autre mot, pris isolément, semblait l'être.
+    Généralisé au-delà de 'boite'/'carton' le 2026-11-30 (catalogue n°91) : un récipient d'UNE
+    seule pièce (ex: 'barquette de 250 gr', 'plaque de pain de mie', 'seau de 5 kg') est tout
+    aussi compatible avec une vente à la pièce que 'boite'/'carton' — rien ne justifiait de ne
+    généraliser qu'à ces deux mots-là."""
     if any(m in ("pièce", "piece", "pot", "sachet") for m in trouve):
         return True
-    candidats = [m for m in trouve if m in ("boite", "carton")]
+    candidats = [m for m in trouve if m not in ("pièce", "piece", "pot", "sachet")]
     return bool(candidats) and not any(
         _boite_ou_carton_groupe_plusieurs_pieces(m, texte_combine) for m in candidats)
 

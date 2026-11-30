@@ -25,14 +25,19 @@ DOSSIER_REFERENCE = audit.DOSSIER_ENTREE
 
 TOTAUX_CELLULES = {
     "2026 09 22 Base article groupement 1.xlsx": 756,
-    "2026 09 22 Base article groupement 2.xlsx": 827,
+    # 827 -> 820 le 2026-11-30 — voir règle n°91 ci-dessous.
+    "2026 09 22 Base article groupement 2.xlsx": 820,
     # 987 -> 980 le 2026-11-30 — voir règle n°90 ci-dessous.
-    "2026 09 22 Base article groupement 3.xlsx": 980,
-    "2026 09 22 Base article groupement 4.xlsx": 955,
-    "2026 09 22 Base article groupement 5.xlsx": 864,
+    # 980 -> 970 le 2026-11-30 — voir règle n°91 ci-dessous.
+    "2026 09 22 Base article groupement 3.xlsx": 970,
+    # 955 -> 945 le 2026-11-30 — voir règle n°91 ci-dessous.
+    "2026 09 22 Base article groupement 4.xlsx": 945,
+    # 864 -> 840 le 2026-11-30 — voir règle n°91 ci-dessous.
+    "2026 09 22 Base article groupement 5.xlsx": 840,
     # 956 -> 952 le 2026-11-30 — voir règle n°85 ci-dessous.
     # 952 -> 944 le 2026-11-30 — voir règle n°90 ci-dessous.
-    "2026 09 22 Base article groupement commun.xlsx": 944,
+    # 944 -> 937 le 2026-11-30 — voir règle n°91 ci-dessous.
+    "2026 09 22 Base article groupement commun.xlsx": 937,
     # 744 -> 727 le 2026-11-13, même raison que test_non_regression_audit_general.py (TOTAUX) —
     # voir catalogue_erreurs.md, règle n°61.
     # 727 -> 700 le 2026-11-30 — même famille de règle, élargie à l'Unité de commande elle-même
@@ -44,6 +49,9 @@ TOTAUX_CELLULES = {
 # Règle n°90 (2026-11-30) : voir le commentaire équivalent dans
 # test_non_regression_audit_general.py (TOTAUX) — même changement, même raison, dans le moteur
 # "commentaires".
+#
+# Règle n°91 (2026-11-30) : idem, voir le commentaire équivalent dans
+# test_non_regression_audit_general.py (TOTAUX).
 
 
 def _total_cellules_marquees(stats):
