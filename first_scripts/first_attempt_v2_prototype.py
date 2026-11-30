@@ -774,6 +774,19 @@ def traite_ligne(unite_ref, poids_ref, designation, conditionnement, unite_cmd, 
             poids, avertissement = resout_quantite_reference(poids_ref_num, qte_cond, fiable_cond, qte_desig)
             if poids and poids > 0 and prix_ref:
                 nouveau_k = round(prix_ref / poids, 4)
+                # Si l'Unité de commande est déjà 'KG'/'L' ET que le Prix de commande confirme
+                # déjà ce même poids (M ≈ K ÷ poids, donc M ≈ nouveau_k), D et L sont déjà
+                # cohérents entre eux via ce poids par pièce — rien à convertir ni à signaler.
+                # Sans ce garde-fou, D (déjà 'PC'/'unité', un choix valide) était converti vers
+                # 'KG' quand même, et M se retrouvait signalé par ailleurs comme incohérent avec
+                # ce nouveau D (Unité de référence = Unité de commande, prix différents) — alors
+                # que le seul "problème" était ce changement de D non nécessaire. Trouvé le
+                # 2026-11-30 (catalogue n°95, ex. fichier LOIRET ligne 230 : D='PC' 0,47€,
+                # L='KG' 4,68€, poids retenu 0,1 kg — 0,47 ÷ 0,1 = 4,7€/kg, déjà cohérent avec
+                # 4,68€ à 0,4% près).
+                if (uc in ("kg", "l", "litre") and prix_cmd
+                        and abs(prix_cmd - nouveau_k) <= TOLERANCE_RATIO * nouveau_k):
+                    return r
                 r.nouveau_d = "KG"
                 r.nouveau_k = nouveau_k
                 r.nouveau_e = "VIDER"

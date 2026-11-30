@@ -98,6 +98,9 @@ confirmés dans `pret_pour_audit/`), gravité pressentie, et si une règle exist
 - 90. La règle "même unité + même prix = accepté" (n°85) n'acceptait que l'égalité de TEXTE brut ('PC' ≠ 'PCE'/'PIECE'/'PU'), pas la même catégorie "vente à la pièce"
 - 91. `verifie_unite_commande_etendue` ne reconnaissait que 'boite'/'carton' (sous condition) comme compatibles avec une vente à la pièce — jamais 'plaque'/'barquette'/'caisse'/'seau'/'bouteille'/'paquet'...
 - 92. Règle n°88 : l'Unité de référence était forcée vers 'PC' même quand elle était déjà 'KG'/'L' (un choix déjà valide et cohérent) ; un 2e bug découvert en corrigeant celui-ci, qui écrasait quand même l'Unité de commande dans ce cas
+- 93. "BT" cru à tort être l'abréviation de "bouteille" (règle n°88) alors que c'est "boite"
+- 94. Conditionnement à triple imbrication avec un niveau intermédiaire trivial (compte = 1) jamais reconnu : 'CT X 1 PL X 54 PC 12 G ENV.' ignorait le multiplicateur, signalant un faux écart de prix
+- 95. Moteur partagé : Unité de référence 'PC'/'unité' silencieusement convertie en 'KG' même quand l'Unité de commande était déjà 'KG' et déjà cohérente avec le prix via le poids d'une pièce
 
 **En ajoutant une règle n°82+ : ajouter aussi une ligne ici**, dans l'ordre numérique, sinon
 l'index devient faux et inutile.
@@ -2469,3 +2472,103 @@ ce correctif, la ligne 174 en particulier montrait encore un changement incorrec
 Confirmé explicitement que la ligne 237 (seule anomalie réelle de la règle n°88, qui ne
 correspond à aucun candidat) reste inchangée et correctement signalée. Les 3 suites de
 non-régression passent sans changement de total. Docker reconstruit, HTTP 200 vérifié.
+
+### 93. "BT" cru à tort être l'abréviation de "bouteille" (règle n°88) alors que c'est "boite"
+
+Signalé par l'utilisatrice le 2026-11-30, fichier LOIRET lignes 191-194 : "bt" ajouté à
+`MOTS_CONTENANT` dans la règle n°88, avec le commentaire "abréviation de bouteille" — jamais
+vérifié contre un exemple réel où l'Unité de commande D'ORIGINE était déjà correcte. Vérifié en
+creusant : 7 lignes réelles (139... non, 191, 192, 193, 194, 201, 207, 208) ont toutes une Unité
+de commande D'ORIGINE déjà 'BOITE', avec un Conditionnement "bt x N pc ...". "bt" = "boite",
+jamais "bouteille".
+
+Cause : "bt" avait bien été ajouté à `MOTS_CONTENANT` (donc reconnu comme un mot de récipient),
+mais AUCUNE entrée `CONTENANT_ABREGE["bt"]` n'existait — `CONTENANT_ABREGE.get("bt", "bt".upper())`
+retombait donc sur le mot brut en majuscules ("BT"), ni "BOITE" ni "BOUTEILLE". Conséquence : les
+7 lignes avec Unité de commande déjà correcte ('BOITE') se faisaient renommer à tort vers 'BT'.
+
+Corrigé en ajoutant `"bt": "BOITE"` à `CONTENANT_ABREGE` (les deux fichiers), au même endroit que
+les autres abréviations déjà normalisées ("ct": "CARTON", "bq": "BARQUETTE"...). Commentaires
+erronés ("abréviation de bouteille") corrigés dans `MOTS_CONTENANT`.
+
+Validé : diff cellule à cellule avant/après sur les 7 fichiers réels de `pret_pour_audit/` + le
+fichier réel LOIRET complet, les deux moteurs séparément — **aucune des 7 fichiers de référence
+ne change** (le mot "bt" n'apparaît nulle part ailleurs). Sur LOIRET : exactement les 7 lignes
+reviennent de 'BT' à 'BOITE', le reste de la ligne ne change pas (le commentaire disparaît dans 3
+cas, reste comme simple avertissement Désignation/Conditionnement dans 2 autres — un signalement
+indépendant, pas affecté par ce correctif).
+
+### 94. Conditionnement à triple imbrication avec un niveau intermédiaire trivial (compte = 1) jamais reconnu : 'CT X 1 PL X 54 PC 12 G ENV.' ignorait le multiplicateur, signalant un faux écart de prix
+
+Signalé par l'utilisatrice le 2026-11-30, fichier LOIRET ligne 195 : Conditionnement "ct x 1 pl
+x 54 pc 12 g env." (1 carton, 1 plateau, 54 pièces de 12g — 0,648 kg au total), Prix de référence
+35,19€/kg, Prix de commande 22,8€. Ratio = 22,8 ÷ 35,19 = 0,648, qui correspond EXACTEMENT à
+54 × 12g — mais le moteur signalait une incohérence de prix.
+
+Cause : aucun motif reconnu n'acceptait ce format à trois niveaux. Le repli en texte libre
+(`reconsidere_prix_inexplique`) ne reconnaît que des mots de récipient réels comme déclencheurs
+de multiplicateur — "pc" n'en est pas un — donc il ignorait complètement le "1 PL X 54" et ne
+retenait que le dernier nombre isolé trouvé (12g), comme si le conditionnement ne décrivait qu'UNE
+pièce de 12g, pas 54.
+
+Corrigé en ajoutant un nouveau motif (`RE_CONTENANT_TRIPLE_PUIS_MULT_PC`), UNIQUEMENT quand le
+niveau intermédiaire a un compte trivial (= 1 exactement) — le mot intermédiaire lui-même
+('pl'/'plateau') n'est pas vérifié, seul le total compte, et l'Unité de commande n'est pas
+retouchée (le niveau intermédiaire, déjà correctement nommé 'PLATEAU' dans le seul cas réel
+observé, n'est PAS le récipient extérieur 'carton'/'ct'). Piège trouvé et corrigé en cours de
+route : une première version acceptait n'importe quel N1 (pas seulement 1), ce qui cassait DEUX
+autres lignes réelles du même fichier (220 : "ct x 2 bq x 25 pc 50 g", où le prix correspond en
+fait à UNE pièce, pas au total ; 258 : "ct x 4 st x 50 pc 40 g", où le prix correspond à UN
+sachet, pas au total) — ces deux cas ont chacun leur propre lecture déjà correcte (candidat_ok
+confirmé ailleurs, ou sous-niveau de la règle n°86), qu'un N1 > 1 traité comme un simple
+multiplicateur trivial aurait écrasée à tort. Restreint à N1 = 1 exactement pour éliminer ce
+risque — seule la ligne 195 correspond à ce format précis dans tout le fichier.
+
+Validé : diff cellule à cellule avant/après sur les 7 fichiers réels de `pret_pour_audit/` + le
+fichier réel LOIRET complet, les deux moteurs séparément — **aucune des 7 fichiers de référence
+ne change**. Sur LOIRET : seule la ligne 195 change (le commentaire confus sur M disparaît),
+confirmé que les lignes 220 et 258 restent identiques à avant (leur propre lecture déjà correcte
+préservée). Les 3 suites de non-régression passent sans changement de total. Docker reconstruit,
+HTTP 200 vérifié.
+
+### 95. Moteur partagé : Unité de référence 'PC'/'unité' silencieusement convertie en 'KG' même quand l'Unité de commande était déjà 'KG' et déjà cohérente avec le prix via le poids d'une pièce
+
+Suite directe de l'investigation du point 3 ("(N pc)" entre parenthèses) : parmi les 16 lignes de
+cette famille, 6 (230, 231, 244, 245, 246, 247) ont une Unité de référence 'PC' et une Unité de
+commande DÉJÀ 'KG' — ex. ligne 230 : D='PC', Prix de référence 0,47€ (par pièce), L='KG', Prix de
+commande 4,68€/kg, Poids à l'unité de référence déjà rempli à 0,1 kg. 0,47 ÷ 0,1 = 4,70€/kg,
+cohérent à 0,4% près avec 4,68€ — rien n'est incohérent. Pourtant le moteur changeait D en 'KG',
+videait la colonne E (déjà correctement remplie), et un signalement supplémentaire apparaissait
+ensuite sur le Prix de commande ("Unité de référence et Unité de commande identiques ('KG'), prix
+différents") — faux, puisque la seule vraie "différence" venait du changement de D non
+nécessaire.
+
+Cause : contrairement aux règles n°88/92 (dans `audit_general.py`/`audit_general_commentaires.py`,
+propres au format "CT X N PC QTY"), celle-ci vit dans le MOTEUR PARTAGÉ
+(`first_scripts/first_attempt_v2_prototype.py`, fonction `traite_ligne`, branche `ur in ("unite",
+"piece")` — où 'PC' arrive aliasé en 'unité' avant l'appel). Dès qu'un poids fiable est trouvé
+(dans le Poids à l'unité de référence déjà rempli, le Conditionnement, ou la Désignation), cette
+branche convertit TOUJOURS l'Unité de référence vers 'KG', sans jamais vérifier si l'Unité de
+commande est déjà 'KG'/'L' ET déjà cohérente avec le prix via ce même poids.
+
+Corrigé en ajoutant un garde-fou, au même endroit, juste avant la conversion : si l'Unité de
+commande est déjà 'KG'/'L' ET que le Prix de commande correspond déjà (à la tolérance standard du
+projet près) au prix suggéré par ce poids, rien n'est changé — ni D, ni E, ni aucun signalement.
+Modifié UNE SEULE FOIS dans le moteur partagé (utilisé par les deux moteurs `audit_general.py` et
+`audit_general_commentaires.py` sans duplication).
+
+Validé avec la rigueur requise pour tout changement au moteur partagé (catalogue n°41) : diff
+cellule à cellule avant/après sur les 7 fichiers réels de `pret_pour_audit/` + le fichier réel
+LOIRET complet, les deux moteurs séparément — **aucune des 7 fichiers de référence ne change**.
+Sur LOIRET : la portée réelle dépasse les 6 lignes repérées au départ — **16 lignes au total**
+(230, 231, 241, 244, 245, 246, 247, 254, 905, 906, 909, 918, 919, 920, 921, 923) suivent
+exactement le même schéma : D revient de 'KG' à 'PC' (son origine), E retrouve sa valeur déjà
+correcte (auparavant vidée à tort), K et M restent inchangés en valeur (seul le commentaire
+disparaît). Vérifié explicitement que les anomalies réelles restent signalées : 5 lignes (155,
+908, 922, 924, 925) où le prix ne correspond PAS au poids retenu continuent de déclencher la
+conversion et le signalement, sans changement de comportement. Les 3 suites de non-régression
+passent sans changement de total. Docker reconstruit, HTTP 200 vérifié.
+
+Hors scope, volontairement non traité ici : 3 lignes du même fichier (147, 216, 240) avec un
+format encore différent (contenant intermédiaire "st"/sachet réellement compté, imbriqué avant le
+"(N pc)") — nécessitent leur propre analyse, pas couvertes par ce correctif.

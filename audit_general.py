@@ -73,8 +73,9 @@ MOTS_CONTENANT = ["sac", "seau", "brique", "barquette", "barq", "bq", "bidon", "
                   "ct",  # abréviation de "carton" trouvée par centaines dans un fichier réel
                          # (LOIRET, Conditionnement du type "ct x N pc X g") — demandé le
                          # 2026-11-27.
-                  "bt",  # abréviation de "bouteille" dans le même fichier LOIRET, même format
-                         # ("bt x N pc X ml") — demandé le 2026-11-30 (règle n°88).
+                  "bt",  # abréviation de "boite" (PAS "bouteille", comme cru à tort règle n°88 —
+                         # voir CONTENANT_ABREGE et catalogue n°93) dans le même fichier LOIRET,
+                         # même format ("bt x N pc X g/ml") — demandé le 2026-11-30.
                   "poche", "cageot", "boite", "boîte", "filet",
                   "bouteille",
                   "bouteile",  # faute de frappe fréquente ('BOUTEILES', 1 seul L)
@@ -204,6 +205,10 @@ motor.CONTENANT_ABREGE = {
     "carton": "CARTON", "ct": "CARTON",
     "poche": "Poche", "bouteille": "BOUTEILLE", "bouteile": "BOUTEILLE",
     "boite": "BOITE", "boîte": "BOITE",
+    # "bt" : abréviation de "boite" (PAS "bouteille", comme supposé à tort dans la règle n°88)
+    # — confirmé le 2026-11-30 sur 7 lignes réelles du fichier LOIRET où l'Unité de commande
+    # D'ORIGINE était déjà 'BOITE' avec un Conditionnement "bt x N pc ...". Catalogue n°93.
+    "bt": "BOITE",
     "plateau": "PLATEAU", "paquet": "PAQUET", "botte": "BOTTE",
     # Non reconnus par la base : remplacés par l'équivalent officiel
     # (unites_commande_non_reconnues.xlsx).
@@ -329,6 +334,27 @@ RE_CONTENANT_PUIS_MULT_SACHET = re.compile(
 RE_CONTENANT_PUIS_MULT_PC = re.compile(
     rf"^\s*({_MOTS_REGEX})s?\s+(?:de|x)\s+(\d+)\s*pc\.?\s*([\d,.]+)\s*({_UNITES_REGEX})"
     rf"\s*(?:env(?:iron)?\.?)?\s*$", re.I)
+
+# Triple imbrication du même format, UNIQUEMENT quand le niveau intermédiaire est un compte
+# TRIVIAL (= 1, donc sans incidence sur la quantité totale) inséré entre le récipient extérieur
+# et le "X N PC QTY" ('CT X 1 PL X 54 PC 12 G ENV.' : 1 carton, 1 plateau, 54 pièces de 12g —
+# 0,648 kg au total). Le mot intermédiaire ('pl'/'plateau' ici) n'est volontairement PAS
+# capturé/vérifié (seul le total importe pour confirmer le prix ; l'Unité de commande, déjà
+# 'PLATEAU' dans l'unique cas réel observé, n'a pas besoin d'être retouchée) — n'importe quel mot
+# alphabétique à cette position est accepté. Le "1" est OBLIGATOIRE (pas un nombre quelconque) :
+# avec un vrai sous-compte (ex: 'CT X 2 BQ X 25 PC 50 G', 'CT X 4 ST X 50 PC 40 G'), le niveau
+# intermédiaire est un VRAI récipient (barquette/sachet) et le prix peut correspondre à CE
+# sous-niveau, pas au total multiplié — un N1 > 1 traité comme ici casserait ces cas (trouvé en
+# validant : lignes 220/258 du même fichier, qui ont chacune leur propre lecture déjà correcte,
+# cassées par une première version de ce motif qui acceptait n'importe quel N1). Avant ce motif,
+# aucune règle ne reconnaissait ce format précis : le repli en texte libre
+# (reconsidere_prix_inexplique) ignorait complètement le multiplicateur "1 PL X 54", ne retenant
+# que le poids d'UNE pièce (12g) comme si c'était le total, et signalait à tort une incohérence
+# de prix alors que le ratio confirme exactement 54 × 12g. Demandé le 2026-11-30 (catalogue
+# n°94, fichier LOIRET ligne 195, seule occurrence connue de ce format précis).
+RE_CONTENANT_TRIPLE_PUIS_MULT_PC = re.compile(
+    rf"^\s*({_MOTS_REGEX})s?\s+x\s+1\s+[A-Za-zÀ-ÿ]+\s+x\s+(\d+)\s*pc\.?\s*([\d,.]+)\s*"
+    rf"({_UNITES_REGEX})\s*(?:env(?:iron)?\.?)?\s*$", re.I)
 
 # Même chose que RE_CONTENANT_PUIS_MULT, mais dans l'ordre inverse — le poids D'UNE pièce
 # d'abord, puis le nombre de pièces collé en 'x<N>' ('COLIS 30 G X144' : 144 pièces de 30 g
@@ -683,6 +709,15 @@ def determine_base_et_quantite(conditionnement):
         mot_ext, n, qty, unite = m.groups()
         quantite = motor._nombre(qty) * motor.FACTEUR_VERS_KG_OU_L[unite.lower()] * int(n)
         return motor.base_depuis_unite(unite), quantite, motor.normalise_texte(mot_ext)
+    m = RE_CONTENANT_TRIPLE_PUIS_MULT_PC.match(conditionnement)
+    if m:
+        mot_ext, n2, qty, unite = m.groups()
+        quantite = motor._nombre(qty) * motor.FACTEUR_VERS_KG_OU_L[unite.lower()] * int(n2)
+        # 'mot' renvoyé à None (pas mot_ext) : le niveau intermédiaire (déjà nommé dans l'Unité
+        # de commande, ex: 'PLATEAU') est le bon niveau à commander, PAS le récipient EXTÉRIEUR
+        # ('ct'/CARTON) — renvoyer mot_ext ferait renommer l'Unité de commande vers CARTON par
+        # la logique générique plus bas, alors qu'elle est déjà correcte.
+        return motor.base_depuis_unite(unite), quantite, None
     m = motor.RE_CONTENANT_MULTIPLIE.match(conditionnement)
     if m and motor.normalise_texte(m.group(2)) != "piece":
         n, mot_ext, qty, unite = m.groups()
