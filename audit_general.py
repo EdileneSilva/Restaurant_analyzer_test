@@ -69,7 +69,11 @@ DOSSIER_SORTIE = os.path.join(DOSSIER_PROJET, "transformed_files")
 # ============================================================================
 
 MOTS_CONTENANT = ["sac", "seau", "brique", "barquette", "barq", "bq", "bidon", "outre", "colis",
-                  "pot", "sachet", "carton", "poche", "cageot", "boite", "boîte", "filet",
+                  "pot", "sachet", "carton",
+                  "ct",  # abréviation de "carton" trouvée par centaines dans un fichier réel
+                         # (LOIRET, Conditionnement du type "ct x N pc X g") — demandé le
+                         # 2026-11-27.
+                  "poche", "cageot", "boite", "boîte", "filet",
                   "bouteille",
                   "bouteile",  # faute de frappe fréquente ('BOUTEILES', 1 seul L)
                   "caisse", "plaque", "plateau", "clayette", "pack", "gourde", "botte",
@@ -190,7 +194,8 @@ motor.CONTENANT_ABREGE = {
     "sac": "SAC", "piece": "PIECE", "seau": "SEAU",
     "barquette": "BARQUETTE", "barq": "BARQUETTE", "bq": "BARQUETTE",
     "bidon": "BIDON", "pot": "POT", "sachet": "SACHET",
-    "carton": "CARTON", "poche": "Poche", "bouteille": "BOUTEILLE", "bouteile": "BOUTEILLE",
+    "carton": "CARTON", "ct": "CARTON",
+    "poche": "Poche", "bouteille": "BOUTEILLE", "bouteile": "BOUTEILLE",
     "boite": "BOITE", "boîte": "BOITE",
     "plateau": "PLATEAU", "paquet": "PAQUET", "botte": "BOTTE",
     # Non reconnus par la base : remplacés par l'équivalent officiel
@@ -659,7 +664,7 @@ def determine_base_et_quantite(conditionnement):
 
 _MOTS_CONTENANT_CANONIQUES = [
     "sac", "seau", "brique", "barquette", "bq", "bidon", "outre", "colis", "pot", "sachet",
-    "carton", "poche", "cageot", "boite", "boîte", "filet", "bouteille", "caisse", "plaque",
+    "carton", "ct", "poche", "cageot", "boite", "boîte", "filet", "bouteille", "caisse", "plaque",
     "plateau", "clayette", "bac", "coffret", "plaquette", "paquet", "etui", "étui", "bombe",
     "bocal", "flacon", "tube", "bib",
     "piece",

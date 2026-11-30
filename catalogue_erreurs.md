@@ -88,6 +88,7 @@ confirmés dans `pret_pour_audit/`), gravité pressentie, et si une règle exist
 - 80. Vraie cause de l'excès d'espace (E/M/R) : `<x:Anchor>` ignorait la largeur réelle des colonnes VOISINES (pas seulement la colonne du commentaire)
 - 81. Texte encore coupé sur un AUTRE poste Windows (écran différent) — colonnes I et M, largeur réelle pourtant correcte
 - 82. Abréviations d'Unité de commande déjà acceptées par la base ('C', 'SACH', 'BTL', 'BID', 'BARQ', 'PCE') signalées à chaque fois comme une incohérence
+- 83. "CT" (abréviation de "carton" dans le Conditionnement) non reconnu — l'Unité de commande 'C' correspondante était signalée comme une faute de frappe de 'L'
 
 **En ajoutant une règle n°82+ : ajouter aussi une ligne ici**, dans l'ordre numérique, sinon
 l'index devient faux et inutile.
@@ -1895,3 +1896,33 @@ l'extraction de mot-contenant — à traiter séparément.
 Les 3 suites de non-régression passent sans changement de total (les 7 fichiers de
 `pret_pour_audit/` ne contiennent aucune de ces abréviations courtes). Docker reconstruit, HTTP
 200 vérifié.
+
+### 83. "CT" (abréviation de "carton" dans le Conditionnement) non reconnu — l'Unité de commande 'C' correspondante était signalée comme une faute de frappe de 'L'
+
+Signalé par l'utilisatrice le 2026-11-27, juste après la règle n°82 : dans le même fichier réel
+LOIRET, 117 lignes ont un Conditionnement qui commence par "ct" (abréviation de "carton", ex:
+"ct x 160 pc 25 g", "ct x 5 st x 2,5 kg") — "ct" n'était présent dans AUCUN vocabulaire de
+récipients d'`audit_general.py`/`audit_general_commentaires.py` (seulement dans
+`pretraitement_a_formater.py`, qui ne s'applique pas à ce fichier, déjà canonique). Conséquence :
+`mot_contenant_dans_conditionnement` ne trouvait aucun récipient, et le code retombait sur une
+comparaison floue hors-sujet, produisant par exemple "Unité de commande ('C') ressemble à une
+faute de frappe de 'L' — vérifier l'orthographe" — alors que 'C' (carton) était en fait correct.
+
+Corrigé en ajoutant "ct" → "CARTON" à `MOTS_CONTENANT`, `_MOTS_CONTENANT_CANONIQUES` et
+`CONTENANT_ABREGE`, dans les deux fichiers. Validé sur le fichier réel : 48 cellules par moteur
+changent de comportement, toutes vers la bonne valeur ('CARTON', confirmée par le
+Conditionnement) — y compris des cas où l'Unité de commande actuelle (KG, BARQUETTE, PCE,
+SACHET...) était auparavant acceptée sans signalement faute de savoir que "ct" décrivait un
+niveau de contenant supérieur. Vérifié que ce changement suit exactement la même logique déjà
+appliquée pour "CARTON" en toutes lettres (ex: "Carton de 5 kg" avec Unité de commande 'KG'
+préexistante était DÉJÀ changée en 'CARTON' avant cette correction — comportement établi, pas
+une nouveauté introduite ici).
+
+Reste ouvert (pas corrigé ici) : quand l'Unité de commande ET le Conditionnement utilisent deux
+abréviations différentes du même mot (ex: 'C' et 'ct', tous deux "carton"), le commentaire
+redondant de la règle n°82 n'est pas supprimé — la comparaison ne reconnaît que l'égalité du mot
+BRUT trouvé, pas son équivalent déjà résolu. Impact mineur (le résultat final reste correct),
+pas traité par manque de demande explicite.
+
+Les 3 suites de non-régression passent sans changement de total. Docker reconstruit, HTTP 200
+vérifié.
