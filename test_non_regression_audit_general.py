@@ -39,11 +39,13 @@ DOSSIER_REFERENCE = audit_general.DOSSIER_ENTREE
 TOTAUX = {
     "2026 09 22 Base article groupement 1.xlsx": (173, 799),
     "2026 09 22 Base article groupement 2.xlsx": (293, 878),
-    "2026 09 22 Base article groupement 3.xlsx": (224, 1024),
+    # groupement 3 : (224, 1024) -> (217, 1017) le 2026-11-30 — voir règle n°90 ci-dessous.
+    "2026 09 22 Base article groupement 3.xlsx": (217, 1017),
     "2026 09 22 Base article groupement 4.xlsx": (191, 1003),
     "2026 09 22 Base article groupement 5.xlsx": (219, 889),
     # groupement commun : (748, 1299) -> (744, 1295) le 2026-11-30 — voir règle n°85 ci-dessous.
-    "2026 09 22 Base article groupement commun.xlsx": (744, 1295),
+    # (744, 1295) -> (744, 1287) le 2026-11-30 — voir règle n°90 ci-dessous.
+    "2026 09 22 Base article groupement commun.xlsx": (744, 1287),
     # MDC_IMPORT_MARCHE : (193, 721) -> (191, 704) le 2026-11-13 — demandé par l'utilisatrice :
     # quand Unité de référence = Unité de commande D'ORIGINE (même mot) ET Prix de référence =
     # Prix de commande, la quantité lue dans le Conditionnement ne doit plus être traitée comme
@@ -54,8 +56,18 @@ TOTAUX = {
     # correctif) ; voir catalogue_erreurs.md, règle n°61.
     # (191, 704) -> (166, 677) le 2026-11-30 — même famille de règle, élargie à l'Unité de
     # commande elle-même (pas seulement le prix) : voir règle n°85.
-    "MDC_IMPORT_MARCHE - Lots frais 2026 exel.xlsx": (166, 677),
+    # (166, 677) -> (166, 676) le 2026-11-30 — voir règle n°90 ci-dessous (même famille,
+    # élargie à "même CATÉGORIE d'unité de vente à la pièce", pas seulement le même texte).
+    "MDC_IMPORT_MARCHE - Lots frais 2026 exel.xlsx": (166, 676),
 }
+# Règle n°90 (2026-11-30) : "même Unité de référence/commande" accepte aussi deux ÉCRITURES
+# différentes de la catégorie "vente à la pièce" (ex: 'PC'/'PIECE', 'PC'/'PCE', 'PIECE'/'PU') —
+# motor.categorie_commande groupe déjà ces mots ensemble pour d'autres besoins. Avant cette
+# règle, seule une égalité de texte BRUTE ('pc' == 'pc') déclenchait l'acceptation silencieuse de
+# la règle n°85 — deux synonymes de la même catégorie avec un prix identique tombaient dans le
+# traitement générique, qui signalait à tort une incohérence ET renommait l'Unité de commande
+# vers le récipient du Conditionnement (trompeur quand le prix ne couvre qu'UNE pièce, pas tout
+# le récipient). Voir catalogue_erreurs.md, règle n°90, pour le détail et l'exemple réel.
 
 
 def _total_cellules_marquees(stats):

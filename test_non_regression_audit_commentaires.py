@@ -26,17 +26,24 @@ DOSSIER_REFERENCE = audit.DOSSIER_ENTREE
 TOTAUX_CELLULES = {
     "2026 09 22 Base article groupement 1.xlsx": 756,
     "2026 09 22 Base article groupement 2.xlsx": 827,
-    "2026 09 22 Base article groupement 3.xlsx": 987,
+    # 987 -> 980 le 2026-11-30 — voir règle n°90 ci-dessous.
+    "2026 09 22 Base article groupement 3.xlsx": 980,
     "2026 09 22 Base article groupement 4.xlsx": 955,
     "2026 09 22 Base article groupement 5.xlsx": 864,
     # 956 -> 952 le 2026-11-30 — voir règle n°85 ci-dessous.
-    "2026 09 22 Base article groupement commun.xlsx": 952,
+    # 952 -> 944 le 2026-11-30 — voir règle n°90 ci-dessous.
+    "2026 09 22 Base article groupement commun.xlsx": 944,
     # 744 -> 727 le 2026-11-13, même raison que test_non_regression_audit_general.py (TOTAUX) —
     # voir catalogue_erreurs.md, règle n°61.
     # 727 -> 700 le 2026-11-30 — même famille de règle, élargie à l'Unité de commande elle-même
     # (pas seulement le prix) : voir règle n°85.
-    "MDC_IMPORT_MARCHE - Lots frais 2026 exel.xlsx": 700,
+    # 700 -> 699 le 2026-11-30 — voir règle n°90 ci-dessous (même famille, élargie à "même
+    # CATÉGORIE d'unité de vente à la pièce", pas seulement le même texte).
+    "MDC_IMPORT_MARCHE - Lots frais 2026 exel.xlsx": 699,
 }
+# Règle n°90 (2026-11-30) : voir le commentaire équivalent dans
+# test_non_regression_audit_general.py (TOTAUX) — même changement, même raison, dans le moteur
+# "commentaires".
 
 
 def _total_cellules_marquees(stats):

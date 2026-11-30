@@ -141,6 +141,11 @@ COULEUR_PRIX_ZERO = "FFD9D2E9"
 motor.CATEGORIES_COMMANDE = {
     **motor.CATEGORIES_COMMANDE,
     "unite": "pc",
+    # 'pce' (abréviation très fréquente de "pièce", ex: fichier LOIRET) manquait aussi —
+    # categorie_commande('PCE') renvoyait 'pce' tel quel, jamais regroupé avec 'pc'/'piece'/
+    # 'unite', alors que 'pce' est déjà reconnu comme abréviation de "pièce" ailleurs
+    # (ABREVIATIONS_CONTENANT_RECONNUES). Trouvé le 2026-11-30 (catalogue n°88/90).
+    "pce": "pc",
     # Même bug que "unite" ci-dessus, pour les mots en toutes lettres de kg/L : seuls les
     # codes courts "kg"/"l" étaient reconnus, jamais "litre(s)"/"kilo(s)"/"kilogramme(s)" —
     # categorie_commande("litre") renvoyait donc "litre" tel quel, une catégorie qu'aucune
@@ -1070,8 +1075,20 @@ def traite_ligne_etendue(unite_ref, poids_ref, designation, conditionnement, uni
     reconsidere_deja_bonne_unite_officielle(resultat, conditionnement, unite_cmd)
     reconsidere_nombre_sans_unite(resultat, conditionnement)
 
-    if (unite_ref and unite_cmd
-            and motor.normalise_texte(unite_ref) == motor.normalise_texte(unite_cmd)
+    # "Même unité" accepte aussi deux ÉCRITURES différentes de la catégorie "vente à la pièce"
+    # (ex: Unité de référence 'PC', Unité de commande 'PCE' ou 'PIECE') — motor.categorie_commande
+    # groupe déjà 'pc'/'piece'/'pièce'/'unite'/'pu'/'pot'/'pce' ensemble pour d'autres besoins
+    # (verifie_unite_commande_etendue). Sans ce cas, 'PC' et 'PCE' avec des prix identiques
+    # n'étaient JAMAIS reconnus comme "la même unité" ici (comparaison de texte brut, 'pc' ≠
+    # 'pce') et tombaient dans le traitement générique (piece_carton_candidats), qui signalait
+    # l'incohérence à tort ET renommait l'Unité de commande vers le récipient du Conditionnement
+    # (trompeur : le prix ne couvre pas tout ce récipient, juste une pièce). Demandé le
+    # 2026-11-30 (catalogue n°90, fichier LOIRET lignes 151/152 : 'PC'/'PCE', prix identiques).
+    memes_unites = (unite_ref and unite_cmd
+                    and (motor.normalise_texte(unite_ref) == motor.normalise_texte(unite_cmd)
+                         or (motor.categorie_commande(unite_ref) == "pc"
+                             and motor.categorie_commande(unite_cmd) == "pc")))
+    if (memes_unites
             and prix_ref is not None and prix_cmd is not None
             and abs(prix_ref - prix_cmd) < 0.005):
         # Même unité des deux côtés (quelle qu'elle soit — pas seulement KG/L) ET même prix :

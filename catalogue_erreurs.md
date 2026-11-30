@@ -95,6 +95,7 @@ confirmés dans `pret_pour_audit/`), gravité pressentie, et si une règle exist
 - 87. Unité de référence = récipient (ex: 'BIDON', 'SACHET') convertie à tort en KG, alors que le ratio confirme une vente À LA PIÈCE ('Carton de 6 x 1 pièce')
 - 88. Conditionnement 'CT X 160 PC 25 G' (compte collé au mot 'PC', sans second 'x') jamais reconnu : ni le poids rempli, ni le prix confirmé, ni l'unité de commande corrigée
 - 89. Le ratio Prix commande ÷ Prix référence n'était pas toujours affiché dans les commentaires qui comparent les deux prix
+- 90. La règle "même unité + même prix = accepté" (n°85) n'acceptait que l'égalité de TEXTE brut ('PC' ≠ 'PCE'/'PIECE'/'PU'), pas la même catégorie "vente à la pièce"
 
 **En ajoutant une règle n°82+ : ajouter aussi une ligne ici**, dans l'ordre numérique, sinon
 l'index devient faux et inutile.
@@ -2313,3 +2314,53 @@ règle) : dans de rares cas, le prix brut affiché tel quel dans la formule du r
 utilisent aussi le prix brut, pas `formate_prix()`), donc ce n'est pas une régression introduite
 ici, juste une limite déjà présente dans tout le moteur. À corriger séparément si demandé (il
 faudrait alors uniformiser les 25 formulations à la fois, pour rester cohérent).
+
+### 90. La règle "même unité + même prix = accepté" (n°85) n'acceptait que l'égalité de TEXTE brut ('PC' ≠ 'PCE'/'PIECE'/'PU'), pas la même catégorie "vente à la pièce"
+
+Signalé par l'utilisatrice le 2026-11-30, après la règle n°88 : fichier réel LOIRET, lignes 151 et
+152 ("Fonds de tartelettes sucrés/brisés"), Unité de référence 'PC', Unité de commande 'PCE',
+Prix de référence = Prix de commande (0,34€ les deux) — devrait être accepté silencieusement par
+la règle n°85 ("si les unités sont égales et les prix aussi, accepte"), mais ne l'était pas.
+
+Cause : le garde-fou de la règle n°85 (dans `traite_ligne_etendue`) compare `unite_ref` et
+`unite_cmd` par ÉGALITÉ DE TEXTE normalisé (`motor.normalise_texte(unite_ref) ==
+motor.normalise_texte(unite_cmd)`) — 'pc' et 'pce' sont deux textes différents, même s'ils
+désignent la même catégorie "vente à la pièce" (déjà regroupée ailleurs dans le code via
+`motor.categorie_commande`, utilisée par exemple pour `verifie_unite_commande_etendue`). Sans
+reconnaissance de cette équivalence, la ligne tombait dans le traitement générique
+(`piece_carton_candidats`), qui signalait K à tort ET renommait l'Unité de commande vers le
+récipient du Conditionnement ('CARTON') — trompeur, puisque le prix ne couvre qu'UNE pièce, pas
+tout le carton.
+
+Recherche exhaustive dans les 7 fichiers de référence + LOIRET (varrage complet, pas seulement
+les lignes mentionnées) : 195 lignes au total ont une Unité de référence/commande de catégorie
+"vente à la pièce" avec une grafia différente et des prix identiques — réparties ainsi par paire
+de mots : PC/PIECE (137), PC/PCE (31), PIECE/PCE (17), PC/POT (9), UNITE/PU (1). Présenté à
+l'utilisatrice avant d'implémenter : scope élargi à TOUTE la famille (pas seulement PC/PCE),
+confirmé explicitement, puisque tous ces mots sont déjà traités comme équivalents ailleurs dans
+le code.
+
+Corrigé en deux temps :
+1. Ajout de `"pce": "pc"` à la surcharge de `motor.CATEGORIES_COMMANDE` (même endroit et même
+   logique que l'ajout précédent de `"unite": "pc"`, catalogue n°entrée précédente sur ce
+   dictionnaire) — 'pce' est déjà reconnu comme abréviation de "pièce" ailleurs
+   (`ABREVIATIONS_CONTENANT_RECONNUES`), mais manquait spécifiquement ici. Corrige aussi, en
+   bonus, le cas particulier relevé dans la règle n°88 (ligne 148, le mot "plaque" dans la
+   Désignation déclenchait à tort `verifie_unite_commande_etendue` car cette fonction utilise
+   aussi `categorie_commande`).
+2. Le garde-fou de la règle n°85 accepte désormais l'égalité de texte OU l'égalité de catégorie
+   "pc" (`motor.categorie_commande(unite_ref) == motor.categorie_commande(unite_cmd) == "pc"`),
+   dans les deux fichiers `audit_general.py`/`audit_general_commentaires.py`.
+
+Validé : diff cellule à cellule avant/après sur les 7 fichiers réels de `pret_pour_audit/` + le
+fichier réel LOIRET complet, les deux moteurs séparément — 186 cellules changent au total, 93
+par moteur, réparties sur 3 fichiers de référence (`groupement 3`, `groupement commun`,
+`MDC_IMPORT_MARCHE`) + LOIRET. Les 41 changements de VALEUR (toujours en colonne L) sont tous des
+retours à l'Unité de commande D'ORIGINE du fichier (ex: 'PLATEAU'→'PIECE', 'SACHET'→'PIECE',
+'CARTON'→'PCE', 'BT'→'PCE'), jamais une nouvelle transformation inattendue — vérifié
+explicitement. Aucune valeur de K/M ne change (règle n°22). Totaux de non-régression mis à jour
+intentionnellement (documentés avec la date et la raison dans les deux fichiers de test, comme
+pour la règle n°85) : `groupement 3` (224,1024)→(217,1017), `groupement commun`
+(744,1295)→(744,1287), `MDC_IMPORT_MARCHE` (166,677)→(166,676) ; côté "commentaires" :
+`groupement 3` 987→980, `groupement commun` 952→944, `MDC_IMPORT_MARCHE` 700→699. Docker
+reconstruit, HTTP 200 vérifié.
