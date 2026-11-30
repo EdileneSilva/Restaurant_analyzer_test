@@ -1999,6 +1999,15 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
                             f"Unité de commande changée en '{l_novo}' d'après le conditionnement "
                             f"('{conditionnement}').")
 
+                # Le ratio a confirmé la quantité du Conditionnement (pas de k_change) : le prix
+                # confirme déjà que l'Unité de commande (nouvelle ou déjà correcte) correspond au
+                # Conditionnement — la vérification finale indépendante (qui ne compare qu'au
+                # texte de la Désignation, sans connaître le prix) n'a pas à ajouter un
+                # avertissement par-dessus. Demandé le 2026-11-30 (catalogue n°96, ex. lignes
+                # 191/194 : 'BOITE' confirmé par 'bt x 57 pc 14 g' + le prix, peu importe qu'un
+                # mot différent — 'plateau' — apparaisse dans la Désignation).
+                if not k_change:
+                    r.ratio_pc_deja_confirme = True
                 return r  # coherent ou signalé ci-dessus — D/K/L déjà tranchés ici
 
     # Compte nu abrégé ('Pot ind x24pc', 'x24pc'... — voir RE_MULTIPLICATEUR_BARE) quand
@@ -3525,7 +3534,16 @@ def audite_fournisseur(ws, ws_valeurs, ligne, designation, unite_ref, poids_ref,
     # récipient EXTÉRIEUR plutôt que le sous-niveau visé). Corrigé le 2026-11-30.
     deja_signale_sans_valeur = (resultat is not None and resultat.couleur_l is not None
                                  and resultat.nouveau_l is None)
-    if unite_cmd_a_verifier and not deja_signale_sans_valeur:
+    # Le ratio Prix commande ÷ Prix référence a déjà confirmé que l'Unité de commande actuelle
+    # correspond au Conditionnement (règle n°88/92, ex: 'BOITE' confirmé par 'bt x 57 pc 14 g') —
+    # cette vérification finale, qui ne compare qu'au texte de la Désignation sans connaître le
+    # prix, ne doit pas ajouter un avertissement par-dessus une correspondance déjà confirmée
+    # mathématiquement (ex: 'BOITE' qui "ne semble pas correspondre" à un mot 'plateau' trouvé
+    # dans la Désignation, alors que le prix confirme déjà 'BOITE'). Demandé le 2026-11-30
+    # (catalogue n°96, lignes 191/194 : la correspondance au Conditionnement et au prix prime sur
+    # un simple mot de la Désignation qui ne concorde pas).
+    ratio_deja_confirme_prix = resultat is not None and getattr(resultat, "ratio_pc_deja_confirme", False)
+    if unite_cmd_a_verifier and not deja_signale_sans_valeur and not ratio_deja_confirme_prix:
         ok, message = verifie_unite_commande_etendue(unite_cmd_a_verifier, conditionnement,
                                                        designation)
         if not ok:

@@ -101,6 +101,7 @@ confirmés dans `pret_pour_audit/`), gravité pressentie, et si une règle exist
 - 93. "BT" cru à tort être l'abréviation de "bouteille" (règle n°88) alors que c'est "boite"
 - 94. Conditionnement à triple imbrication avec un niveau intermédiaire trivial (compte = 1) jamais reconnu : 'CT X 1 PL X 54 PC 12 G ENV.' ignorait le multiplicateur, signalant un faux écart de prix
 - 95. Moteur partagé : Unité de référence 'PC'/'unité' silencieusement convertie en 'KG' même quand l'Unité de commande était déjà 'KG' et déjà cohérente avec le prix via le poids d'une pièce
+- 96. La vérification finale (Unité de commande vs mot de récipient dans la Désignation) ajoutait un avertissement même quand le Conditionnement et le prix avaient déjà confirmé l'Unité de commande
 
 **En ajoutant une règle n°82+ : ajouter aussi une ligne ici**, dans l'ordre numérique, sinon
 l'index devient faux et inutile.
@@ -2572,3 +2573,47 @@ passent sans changement de total. Docker reconstruit, HTTP 200 vérifié.
 Hors scope, volontairement non traité ici : 3 lignes du même fichier (147, 216, 240) avec un
 format encore différent (contenant intermédiaire "st"/sachet réellement compté, imbriqué avant le
 "(N pc)") — nécessitent leur propre analyse, pas couvertes par ce correctif.
+
+### 96. La vérification finale (Unité de commande vs mot de récipient dans la Désignation) ajoutait un avertissement même quand le Conditionnement et le prix avaient déjà confirmé l'Unité de commande
+
+Signalé par l'utilisatrice le 2026-11-30, fichier LOIRET lignes 191/194 : Conditionnement "bt x
+57 pc 14 g env."/"bt x 48 pc 14 g", Unité de commande déjà 'BOITE' — confirmée par le ratio
+Prix commande ÷ Prix référence (correspond exactement au poids total du conditionnement). Un
+avertissement supplémentaire apparaissait quand même : "L'unité de commande ('BOITE') ne semble
+pas correspondre au type de contenant décrit dans la Désignation de l'article" (le mot "plateau"
+apparaît dans la Désignation). Principe demandé : "se o que tem ali já corresponde ao
+conditionnement, e os preços batem ali também, não tem problema se está escrito diferente em
+designation" — la correspondance Conditionnement + prix doit l'emporter sur un simple mot de la
+Désignation qui ne concorde pas.
+
+Cause : la vérification finale (`verifie_unite_commande_etendue`, dans `audite_fournisseur`) ne
+connaît ni le prix ni le ratio — elle compare seulement l'Unité de commande au premier mot de
+récipient trouvé dans le Conditionnement OU la Désignation, sans savoir qu'une règle plus précoce
+a déjà confirmé mathématiquement que l'Unité de commande actuelle est correcte. Un garde-fou
+existait déjà pour un cas voisin (règle n°88/92 : `ratio_pc_deja_confirme`, posé quand le ratio
+confirme le format "CT X N PC QTY" spécifiquement), mais ne couvrait pas le cas plus général où
+la quantité du Conditionnement confirme déjà l'Unité de commande par la voie générique
+(`determine_base_et_quantite`, sans passer par le format "PC").
+
+Corrigé en posant `resultat.ratio_pc_deja_confirme = True` aussi à la fin de cette voie générique,
+dès que le ratio confirme la quantité lue dans le Conditionnement (`not k_change`) — et en
+étendant le garde-fou de la vérification finale pour respecter ce signal, qu'il vienne de la
+règle spécifique n°88/92 ou de cette voie générique.
+
+Validé : diff cellule à cellule avant/après sur les 7 fichiers réels de `pret_pour_audit/` + le
+fichier réel LOIRET complet, les deux moteurs séparément — **aucune des 7 fichiers de référence
+ne change**. Sur LOIRET : seules les lignes 191 et 194 changent (l'avertissement disparaît),
+aucune autre ligne touchée malgré la portée volontairement large du garde-fou (toute ligne où le
+Conditionnement+prix confirment déjà l'Unité de commande) — confirmé qu'aucune ligne légitimement
+incohérente n'est désormais silencieuse à tort. Les 3 suites de non-régression passent sans
+changement de total. Docker reconstruit, HTTP 200 vérifié.
+
+Recherche complémentaire demandée par l'utilisatrice (combien de lignes comme la 200 dans tout le
+fichier) : seulement **4 lignes au total** dans LOIRET passent encore par le repli en texte libre
+générique (`reconsidere_contenant_texte_libre`, le message "écriture inhabituelle... empêche de
+le reconnaître comme un motif strict") — 200 et 257 (famille "(N PC)"/poids+pièces mélangés), et
+1006, 1046 (format différent, plus simple : "colis 5kg - PRECO 12J", "Colis X6l - PRECO 12J").
+Dans les 4 cas, la valeur finale (Unité de commande) est déjà correcte, confirmée par le ratio —
+aucune n'est une incohérence réelle, seule la formulation du commentaire est moins soignée qu'un
+motif reconnu proprement. Non corrigé ici (purement cosmétique, pas une erreur de valeur) — à
+reprendre séparément si demandé.
