@@ -93,6 +93,8 @@ confirmés dans `pret_pour_audit/`), gravité pressentie, et si une règle exist
 - 85. Unité de commande encore renommée d'après le Conditionnement (et prix encore signalé) même quand Unité de référence = Unité de commande et que les deux prix sont déjà identiques, quelle que soit l'unité
 - 86. Conditionnement imbriqué ('CARTON DE 4 X 2,5 KG') : l'Unité de commande était forcée vers le récipient EXTÉRIEUR et le prix signalé à tort, alors que le ratio confirme le SOUS-niveau (ex: 'SACH' = 2,5 kg)
 - 87. Unité de référence = récipient (ex: 'BIDON', 'SACHET') convertie à tort en KG, alors que le ratio confirme une vente À LA PIÈCE ('Carton de 6 x 1 pièce')
+- 88. Conditionnement 'CT X 160 PC 25 G' (compte collé au mot 'PC', sans second 'x') jamais reconnu : ni le poids rempli, ni le prix confirmé, ni l'unité de commande corrigée
+- 89. Le ratio Prix commande ÷ Prix référence n'était pas toujours affiché dans les commentaires qui comparent les deux prix
 
 **En ajoutant une règle n°82+ : ajouter aussi une ligne ici**, dans l'ordre numérique, sinon
 l'index devient faux et inutile.
@@ -2137,3 +2139,177 @@ LOIRET complet (Unité de référence = mot de récipient ET ratio proche d'un e
 référence n'a ce motif. Diff cellule à cellule avant/après : 6 cellules changent par moteur (12 au
 total), seulement sur ces 2 lignes, colonnes D/E/K — aucune autre ligne ni fichier touché. Les 3
 suites de non-régression passent sans changement de total. Docker reconstruit, HTTP 200 vérifié.
+
+### 88. Conditionnement 'CT X 160 PC 25 G' (compte collé au mot 'PC', sans second 'x') jamais reconnu : ni le poids rempli, ni le prix confirmé, ni l'unité de commande corrigée
+
+Signalé par l'utilisatrice le 2026-11-30 sur le fichier réel LOIRET, lignes 139-141 : Conditionnement
+du type "ct x 160 pc 25 g" (un carton de 160 pièces de 25g chacune, 4 kg au total) — l'utilisatrice
+remarque que le ratio Prix commande ÷ Prix référence correspond exactement (ou presque, dans la
+tolérance de 3 % déjà en place) à ce que décrit le conditionnement, mais que rien ne le confirme
+automatiquement.
+
+Cause : aucun motif reconnu par `determine_base_et_quantite`/`piece_carton_candidats` n'acceptait le
+mot "PC" (abréviation de "pièce") collé entre le nombre de pièces et leur poids unitaire, sans
+second "x" (`RE_CONTENANT_PUIS_MULT` exige "de"/"x" direct avant le poids ; la variante "sachet"
+exige un second "x"). Conséquence, pour les 78 lignes du fichier LOIRET qui suivent exactement ce
+format : rien n'était rempli ni vérifié — ni la colonne Poids à l'unité de référence (E), ni le Prix
+de référence (K, jamais recalculé mais au moins confirmé/signalé d'habitude), ni l'Unité de commande
+(L, qui aurait dû refléter le récipient nommé).
+
+Corrigé en ajoutant une nouvelle regex `RE_CONTENANT_PUIS_MULT_PC` (sœur de `RE_CONTENANT_PUIS_MULT`,
+mêmes groupes), tolérant aussi un "env."/"environ" final, branchée aux deux mêmes endroits que les
+motifs analogues déjà en place :
+- `piece_carton_candidats` (quand l'Unité de référence est déjà 'PC') — exactement comme
+  `RE_CONTENANT_PUIS_MULT` y est déjà branché.
+- `determine_base_et_quantite` (quand l'Unité de référence est en KG/L) — idem, comme
+  `RE_CONTENANT_PUIS_MULT_SACHET`.
+
+Deux ajustements supplémentaires, nécessaires pour que le résultat soit correct sur TOUTES les
+variantes réelles trouvées, et vérifiés sans impact ailleurs :
+- Mot "BT" (abréviation de "bouteille", 14 lignes dans LOIRET, même format "bt x N pc X ml") ajouté
+  à `MOTS_CONTENANT`, même logique que "ct" (règle n°83).
+- "PCE" ajouté à la petite liste d'Unité de commande "déjà à la pièce" qui, dans le bloc
+  `determine_base_et_quantite`, décide de diviser le poids par le nombre de récipients au lieu de
+  garder le poids total (ex: 'Yaourt ... pot carton (x48) 125 g' avec Unité de commande 'PU'/'PC') —
+  "PCE" est déjà reconnu comme abréviation de "pièce" ailleurs dans le code
+  (`ABREVIATIONS_CONTENANT_RECONNUES`), mais manquait spécifiquement ici. Sans cet ajout, une Unité
+  de commande 'PCE' restait traitée comme si le prix de commande portait sur le récipient ENTIER, pas
+  sur une seule pièce. Vérifié exhaustivement : aucune ligne des 7 fichiers de référence, ni aucune
+  ligne du fichier LOIRET en dehors de ce nouveau format, n'a 'PCE' en Unité de commande ET un
+  Conditionnement déjà reconnu par ailleurs — zéro effet de bord possible.
+
+Effet positif inattendu confirmé en validant : pour plusieurs de ces 78 lignes, l'Unité de référence
+('PC') était auparavant basculée SILENCIEUSEMENT vers 'KG' par un mécanisme de repli flou
+(recherche libre dans la Désignation), avec un commentaire disant seulement "Valeur changée de 'PC'
+vers 'KG'" — sans jamais signaler explicitement cette conversion comme discutable. Une fois le
+format reconnu proprement, l'Unité de référence reste 'PC' (sa valeur d'origine), le poids par pièce
+est rempli correctement en colonne E (ex: 0,065 kg au lieu de 0,06 kg trouvé par une recherche floue
+dans une fourchette de poids de la Désignation, "entre 50 et 60mL" — plus précis), et l'Unité de
+commande est correctement alignée sur le récipient nommé ('CARTON'/'BT'), sans plus jamais changer
+silencieusement l'Unité de référence.
+
+Une seule ligne (237 : Conditionnement "ct x 20 pc 120 g", Unité de référence 'PC', Unité de
+commande 'KG') ne correspond à aucun candidat valable (ni 1, ni 20, ni le poids total) — reste
+correctement signalée comme une anomalie réelle à vérifier manuellement, pas silencieusement
+acceptée.
+
+Hors scope, volontairement non traité ici (formats trop variés pour une validation sûre en une
+fois) : 28 autres lignes du même fichier avec des variantes plus complexes (double contenant
+imbriqué, ex: "ct x 14 bq x 6 pc 45 g env.", comptage entre parenthèses, ex: "ct x 2 kg (165 pc)
+8/14 g env.", ordre inversé "pc x 1.6 kg", qualificatifs "mini."/"min.").
+
+Validé : diff cellule à cellule avant/après sur les 7 fichiers réels de `pret_pour_audit/` + le
+fichier réel LOIRET complet (toutes colonnes, toutes lignes, moteurs "complet" et "commentaires"
+séparément) : **aucune des 7 fichiers de référence ne change** (zéro ligne y a ce motif). Sur le
+fichier LOIRET : 160 cellules changent (moteur "complet"), 182 (moteur "commentaires"), réparties
+sur 73-74 lignes distinctes — colonnes D (reverts KG→PC, 20 lignes), E (poids rempli ou précisé,
+jamais une valeur déjà présente dans le fichier source qui soit écrasée), K et M (commentaires
+seulement, jamais la valeur — conforme à la règle n°22) et L (Unité de commande alignée sur le
+récipient nommé). Les 3 suites de non-régression passent sans changement de total. Docker
+reconstruit, HTTP 200 vérifié.
+
+**Complément du 2026-11-30 (même jour)** : l'utilisatrice a relevé que, parmi les lignes
+corrigées ci-dessus, 13 avaient leur Unité de référence (D) forcée vers 'KG' alors que le ratio
+Prix commande ÷ Prix référence correspond en fait exactement au poids d'UNE SEULE pièce (pas au
+poids total du récipient) — ex. ligne 148 : "ct x 10 pc 250 g" (carton de 10 pièces de 250g),
+Prix de référence 8,93€/kg, Prix de commande 2,23€ pour l'Unité de commande 'PCE' — 2,23 ÷ 8,93 =
+0,25, exactement le poids d'UNE pièce (250g), pas les 2,5 kg du carton entier. Dans ce cas,
+l'Unité de référence doit devenir 'PC', pas rester/devenir 'KG'.
+
+Cause : le bloc qui divise `quantite` par N quand l'Unité de commande est déjà à la pièce
+(ajouté plus haut pour éviter un faux signalement sur K) ne faisait QUE corriger ce calcul
+interne — il laissait ensuite le reste du code traiter la ligne comme n'importe quel autre
+récipient à convertir en KG/L, avec l'Unité de commande renommée vers le récipient EXTÉRIEUR
+('CARTON'). Or le prix ne couvre pas tout le carton, juste une pièce : renommer l'Unité de
+commande vers 'CARTON' contredit le fait déjà établi que le prix est par pièce.
+
+Différence avec le cas déjà validé "Yaourt ... pot carton (x48) 125 g" (règle n°44) : là, le mot
+trouvé ('pot') EST la pièce vendue (le renommer en Unité de commande est donc juste) ; ici, le
+mot trouvé ('ct'/'carton') ne désigne que l'EMBALLAGE extérieur, pas la pièce vendue.
+
+Corrigé en ajoutant, juste après le calcul de `ratio_prix`/`tolerance_qte` (et avant la règle
+"ratio ≈ 1" déjà existante), un nouveau cas dédié : quand la division par N vient justement
+d'être appliquée pour ce format "PC" ET que le ratio confirme bien ce poids par pièce, l'Unité de
+référence devient 'PC' (même logique que "ratio ≈ 1"), le poids par pièce renseigne E si vide,
+**mais l'Unité de commande n'est PAS renommée vers le récipient extérieur** — elle reste telle
+quelle.
+
+Validé : diff cellule à cellule avant/après (7 fichiers de référence + LOIRET complet, 2
+moteurs) : **aucune des 7 fichiers de référence ne change**. Sur LOIRET : exactement les 13
+lignes concernées (148, 150, 159, 174, 175, 186, 189, 196, 197, 225, 236, 259, 260) changent, 40
+cellules par moteur — D (KG→PC dans le moteur "complet" ; reste 'KG' mais avec un commentaire
+consultatif dans le moteur "commentaires", qui ne modifie jamais le contenu — comportement
+differencié voulu entre les deux moteurs), E (poids par pièce rempli) et L (le renommage erroné
+vers 'CARTON' disparaît, 12 des 13 lignes reviennent à leur Unité de commande d'origine sans
+aucun commentaire). K : seule la valeur reste inchangée (règle n°22), un commentaire confus
+disparaît sur 1 ligne (196).
+
+Cas particulier trouvé et volontairement non corrigé ici (hors du périmètre de cette demande) :
+la ligne 148 garde quand même 'CARTON' en L, avec un avertissement séparé ("l'Unité de commande
+ne semble pas correspondre au type de contenant décrit dans la Désignation de l'article, 'Plaque
+de pain de mie 250g'"). Cause : une vérification finale, indépendante de tout ce qui précède
+(`verifie_unite_commande_etendue`, dans `audite_fournisseur`), compare l'Unité de commande au
+premier mot de récipient trouvé dans le Conditionnement OU la Désignation — et 'PCE' n'est pas
+reconnu par cette vérification comme équivalent à "vente à la pièce" (`motor.categorie_commande`
+ne mappe pas 'PCE' vers la catégorie 'pc', contrairement à 'PC'/'PIECE'/'UNITE' qui le sont déjà).
+Comme le mot "plaque" apparaît dans la Désignation de cette ligne précise (les 12 autres n'ont
+aucun mot de récipient reconnu dans leur Désignation), c'est la SEULE des 13 lignes où cette
+vérification indépendante se déclenche. Possible qu'une vraie question métier existe ici (le
+produit est-il vendu en 'PLAQUE', pas en pièces génériques ?) — distinct de la question de prix
+déjà résolue ; laissé en l'état, à traiter séparément si demandé.
+
+Les 3 suites de non-régression passent sans changement de total. Docker reconstruit, HTTP 200
+vérifié.
+
+### 89. Le ratio Prix commande ÷ Prix référence n'était pas toujours affiché dans les commentaires qui comparent les deux prix
+
+Demandé par l'utilisatrice le 2026-11-30, suite à la discussion sur la règle n°88 : "independente
+do comentario eu gostaria que o ratio do preço sempre estivesse nele, para eu poder decidir as
+coisas melhor". Portée explicitement étendue à TOUT le moteur (pas seulement aux lignes "ct x N
+pc..."), après confirmation.
+
+Recherche exhaustive (par recherche ciblée, sans lire les fichiers en entier) dans les deux
+moteurs (`audit_general.py`/`audit_general_commentaires.py`) : 17 formulations différentes
+affichent déjà le ratio (ex: "ratio Prix commande ÷ Prix référence (X ÷ Y = Z)"), ainsi que les 7
+formulations du moteur partagé (`first_scripts/first_attempt_v2_prototype.py`) — aucune n'a eu
+besoin d'être touchée. 8 formulations, identiques dans les deux fichiers `audit_general*.py`,
+comparaient les deux prix SANS jamais montrer le ratio calculé (seulement les deux prix bruts, ou
+un "prix suggéré" recalculé) :
+1. Contenant à double imbrication confirmé mais prix différents ("Pot ind x24pc").
+2. Contenant confirmé par le ratio = 1 (prix de commande = prix de référence) — K signalé quand
+   l'Unité de commande ne reflète peut-être pas tout le conditionnement.
+3 et 4. Ratio ≈ 1 avec Unité de référence qui devient 'PC' (le commentaire de D, et celui de E).
+5. Incohérence générale du Prix de référence (deux lectures possibles, D/K recalculés).
+6. `verifie_coherence_unite_prix_identiques` — Unité de référence = Unité de commande, prix
+   différents (c'est celle qui s'est déclenchée sur l'exemple réel de la ligne 237, LOIRET).
+7. Même fonction, deuxième cas (prix déjà égaux, mais le conditionnement suggère une autre
+   quantité).
+
+Un 9e point (`reconsidere_recalcul_k_vs_indice_prix`, comparaison à la médiane des prix) a été
+volontairement laissé de côté : cette fonction est désactivée (appel commenté dans
+`audite_fournisseur`, "désactivée à la demande"), aucune ligne réelle ne peut l'atteindre
+aujourd'hui — décision explicite de l'utilisatrice de ne pas y toucher tant que ce n'est pas
+réactivé.
+
+Corrigé en ajoutant, à la fin de chacun des 8 messages (14 endroits au total, 7 par fichier), la
+même formule que les 17 déjà existantes : "(ratio Prix commande ÷ Prix référence = {prix_cmd} ÷
+{prix_ref} = {ratio arrondi à 3 décimales})" — format confirmé par l'utilisatrice avant
+implémentation. Pour les deux cas de `verifie_coherence_unite_prix_identiques`, un garde-fou gère
+Prix de référence = 0€ (division impossible) : affiche "indisponible (Prix de référence = 0)" au
+lieu de planter.
+
+Validé : diff cellule à cellule avant/après sur les 7 fichiers réels de `pret_pour_audit/` + le
+fichier réel LOIRET complet, les deux moteurs séparément — 557 cellules changent au total (tous
+les 8 fichiers sont concernés cette fois, puisque ces 8 formulations ne sont pas propres au
+fichier LOIRET). **Aucune valeur de cellule ne change, seulement le texte des commentaires déjà
+posés** (vérifié explicitement : 0 changement de valeur sur les 557). Les 3 suites de
+non-régression passent sans changement de total (elles comptent des cellules marquées, pas le
+contenu des commentaires). Docker reconstruit, HTTP 200 vérifié.
+
+Point cosmétique relevé en validant, non corrigé ici (préexistant, pas introduit par cette
+règle) : dans de rares cas, le prix brut affiché tel quel dans la formule du ratio (ex:
+"1.9849999999999999") montre un artefact d'imprécision flottante au lieu d'un nombre rond — les
+17 formulations déjà existantes qui affichent le ratio ont exactement le même comportement (elles
+utilisent aussi le prix brut, pas `formate_prix()`), donc ce n'est pas une régression introduite
+ici, juste une limite déjà présente dans tout le moteur. À corriger séparément si demandé (il
+faudrait alors uniformiser les 25 formulations à la fois, pour rester cohérent).
