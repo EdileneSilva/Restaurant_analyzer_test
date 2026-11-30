@@ -42,7 +42,8 @@ TOTAUX = {
     "2026 09 22 Base article groupement 3.xlsx": (224, 1024),
     "2026 09 22 Base article groupement 4.xlsx": (191, 1003),
     "2026 09 22 Base article groupement 5.xlsx": (219, 889),
-    "2026 09 22 Base article groupement commun.xlsx": (748, 1299),
+    # groupement commun : (748, 1299) -> (744, 1295) le 2026-11-30 — voir règle n°85 ci-dessous.
+    "2026 09 22 Base article groupement commun.xlsx": (744, 1295),
     # MDC_IMPORT_MARCHE : (193, 721) -> (191, 704) le 2026-11-13 — demandé par l'utilisatrice :
     # quand Unité de référence = Unité de commande D'ORIGINE (même mot) ET Prix de référence =
     # Prix de commande, la quantité lue dans le Conditionnement ne doit plus être traitée comme
@@ -51,7 +52,9 @@ TOTAUX = {
     # taille typique de la pièce, pas un contenant à "déplier"). 2 lignes concernées dans ce
     # fichier (sur ~90 lignes D=L au total, la plupart déjà dans la tolérance avant ce
     # correctif) ; voir catalogue_erreurs.md, règle n°61.
-    "MDC_IMPORT_MARCHE - Lots frais 2026 exel.xlsx": (191, 704),
+    # (191, 704) -> (166, 677) le 2026-11-30 — même famille de règle, élargie à l'Unité de
+    # commande elle-même (pas seulement le prix) : voir règle n°85.
+    "MDC_IMPORT_MARCHE - Lots frais 2026 exel.xlsx": (166, 677),
 }
 
 

@@ -29,10 +29,13 @@ TOTAUX_CELLULES = {
     "2026 09 22 Base article groupement 3.xlsx": 987,
     "2026 09 22 Base article groupement 4.xlsx": 955,
     "2026 09 22 Base article groupement 5.xlsx": 864,
-    "2026 09 22 Base article groupement commun.xlsx": 956,
+    # 956 -> 952 le 2026-11-30 — voir règle n°85 ci-dessous.
+    "2026 09 22 Base article groupement commun.xlsx": 952,
     # 744 -> 727 le 2026-11-13, même raison que test_non_regression_audit_general.py (TOTAUX) —
     # voir catalogue_erreurs.md, règle n°61.
-    "MDC_IMPORT_MARCHE - Lots frais 2026 exel.xlsx": 727,
+    # 727 -> 700 le 2026-11-30 — même famille de règle, élargie à l'Unité de commande elle-même
+    # (pas seulement le prix) : voir règle n°85.
+    "MDC_IMPORT_MARCHE - Lots frais 2026 exel.xlsx": 700,
 }
 
 

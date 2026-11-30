@@ -851,6 +851,33 @@ def traite_ligne(unite_ref, poids_ref, designation, conditionnement, unite_cmd, 
             r.commentaire_l = r.commentaire_k
             return r
 
+        # Avant de proposer une conversion en KG/L : si le ratio Prix commande ÷ Prix
+        # référence correspond exactement au premier nombre du Conditionnement suivi de "x"
+        # (ex: 'Carton de 6 x 1 pièce' -> 6, 'Carton de 8 x 1 sachet 250g' -> 8), c'est un
+        # signe fort que le produit est vendu À LA PIÈCE (un "N x ..." décrit N unités), pas
+        # au poids total du contenant — même quand le format exact n'est pas reconnu par
+        # extraire_nombre_pieces ci-dessus (ex: 'pièce' au singulier, ou un poids collé après
+        # le nom d'un contenant intérieur comme 'sachet'). On NE PROPOSE PAS la conversion en
+        # KG dans ce cas (elle contredirait le ratio), mais on ne bascule pas non plus
+        # automatiquement vers 'PC' : la décision métier (garder le contenant tel quel, ou le
+        # remplacer par 'PC') n'a pas encore été tranchée — demandé explicitement le
+        # 2026-11-30 (fichier LOIRET, lignes 108 et 125).
+        m_compte_brut = re.match(r"^\s*\w+\s+de\s+(\d+)\s*x\s*", conditionnement or "", re.I)
+        ratio_brut_cont = (prix_cmd / prix_ref) if (prix_ref and prix_cmd) else None
+        if m_compte_brut and ratio_brut_cont is not None:
+            n_brut = int(m_compte_brut.group(1))
+            if n_brut >= 2 and abs(ratio_brut_cont - n_brut) <= TOLERANCE_RATIO * n_brut:
+                r.couleur_d = COULEUR_A_VERIFIER
+                r.commentaire_d = (
+                    f"Unité de référence ('{unite_ref}') laissée telle quelle : le ratio Prix "
+                    f"commande ÷ Prix référence ({prix_cmd} ÷ {prix_ref} = "
+                    f"{round(ratio_brut_cont, 3)}) correspond exactement aux {n_brut} unités "
+                    f"du conditionnement ('{conditionnement}') — le produit semble vendu À LA "
+                    "PIÈCE, pas au poids total. Décision métier en attente (garder ce "
+                    "contenant, ou le remplacer par 'PC') — à ne pas convertir en KG/L dans ce "
+                    "cas.")
+                return r
+
         qte_cond, base_cond, fiable_cond = extraire_quantite(conditionnement)
         qte_desig, base_desig = extraire_quantite_designation(designation)
         poids, avertissement = resout_quantite_reference(poids_ref_num, qte_cond, fiable_cond, qte_desig)

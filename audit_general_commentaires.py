@@ -238,6 +238,20 @@ ABREVIATIONS_CONTENANT_RECONNUES = {
     "bid": "bidon", "barq": "barquette", "pce": "piece",
 }
 
+
+def abrege_deja_ecrit_resolu(unite_cmd_normalisee):
+    """Si l'Unité de commande (déjà normalisée via motor.normalise_texte) est une abréviation
+    reconnue (ex: 'c'), renvoie sa forme canonique ('CARTON') — même forme que renverrait
+    motor.CONTENANT_ABREGE pour le mot trouvé dans le Conditionnement, pour comparer les deux
+    même quand ils utilisent deux abréviations DIFFÉRENTES du même contenant (ex: 'c' et 'ct',
+    tous deux 'carton' — demandé le 2026-11-30, voir catalogue_erreurs.md n°83/84). Renvoie None
+    si l'unité de commande n'est pas une abréviation reconnue."""
+    mot_plein = ABREVIATIONS_CONTENANT_RECONNUES.get(unite_cmd_normalisee)
+    if not mot_plein:
+        return None
+    return motor.CONTENANT_ABREGE.get(mot_plein, mot_plein.upper())
+
+
 # "SV" / "S/V" (sous-vide) apparaît comme mot inséré entre le récipient et sa quantité
 # ('PIECE SV DE 7 KG') — on le retire avant toute analyse du Conditionnement, ce qui
 # simplifie tous les motifs ci-dessous.
@@ -910,8 +924,16 @@ def reconsidere_contenant_texte_libre(resultat, unite_ref, unite_cmd, conditionn
     vérifie si le ratio Prix commande ÷ Prix référence correspond À UN DES NOMBRES présents
     (poids si l'unité de référence finit en kg/L, nombre de pièces si elle est à la pièce) :
     si oui, ce mot devient l'unité de commande (son remplacement officiel s'il n'est pas
-    reconnu par la base)."""
-    if resultat.nouveau_l is not None or not conditionnement or not prix_ref or not prix_cmd:
+    reconnu par la base).
+
+    `resultat.couleur_l is not None` fait aussi partie du garde-fou (pas seulement
+    `nouveau_l is not None`) : une règle plus précoce a pu déjà poser une simple QUESTION de
+    vérification sur L sans proposer de nouvelle valeur (ex: 'CARTON DE 4 X 2,5 KG' avec Unité
+    de commande 'SACH' — voir plus haut dans _traite_ligne_etendue_nucleo) — ce dernier recours,
+    plus générique, écraserait sinon cette question déjà posée avec sa propre lecture, moins
+    précise. Corrigé le 2026-11-30."""
+    if (resultat.nouveau_l is not None or resultat.couleur_l is not None
+            or not conditionnement or not prix_ref or not prix_cmd):
         return
     mot = mot_contenant_dans_conditionnement(conditionnement)
     if not mot:
@@ -1022,6 +1044,29 @@ def traite_ligne_etendue(unite_ref, poids_ref, designation, conditionnement, uni
                                        prix_ref, prix_cmd)
     reconsidere_deja_bonne_unite_officielle(resultat, conditionnement, unite_cmd)
     reconsidere_nombre_sans_unite(resultat, conditionnement)
+
+    if (unite_ref and unite_cmd
+            and motor.normalise_texte(unite_ref) == motor.normalise_texte(unite_cmd)
+            and prix_ref is not None and prix_cmd is not None
+            and abs(prix_ref - prix_cmd) < 0.005):
+        # Même unité des deux côtés (quelle qu'elle soit — pas seulement KG/L) ET même prix :
+        # la personne a délibérément choisi de vendre dans cette unité, et l'égalité des prix
+        # confirme qu'aucune conversion n'est nécessaire — accepté tel quel, sans regarder le
+        # Conditionnement, quoi qu'il suggère. Demandé explicitement le 2026-11-30 ("aceite
+        # todos os casos que isso aconteça não importa a unidade inserida"). Annule UNIQUEMENT
+        # ce qui concerne l'Unité de commande (L) et les prix (K/M) : la colonne E (poids à
+        # l'unité de référence, via reconsidere_poids_piece_existant ci-dessus) et l'Unité de
+        # référence (D) restent traitées normalement — ce sont des questions indépendantes de
+        # la décision "cette unité/ce prix sont acceptés tels quels".
+        resultat.nouveau_l = None
+        resultat.couleur_l = None
+        resultat.commentaire_l = None
+        resultat.nouveau_k = None
+        resultat.couleur_k = None
+        resultat.commentaire_k = None
+        resultat.couleur_m = None
+        resultat.commentaire_m = None
+        resultat.flag_conditionnement = None
 
     # Garde-fou : une couleur posée sans commentaire (oubli dans motor.traite_ligne, ex: la
     # conversion PC -> KG par poids de référence ne renseigne que commentaire_k) rendrait la
@@ -1189,10 +1234,10 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
                 if motor.normalise_texte(l_novo) != motor.normalise_texte(unite_cmd):
                     r.nouveau_l = l_novo
                     # Abréviation déjà reconnue du bon récipient (ex: 'C' pour 'carton') :
-                    # uniformise en silence, pas une incohérence.
-                    abrege_reconnu = ABREVIATIONS_CONTENANT_RECONNUES.get(
-                        motor.normalise_texte(unite_cmd))
-                    if abrege_reconnu != mot_ext_imbrique:
+                    # uniformise en silence, pas une incohérence. Comparaison sur la forme
+                    # CANONIQUE (pas le mot brut) : accepte aussi deux abréviations différentes
+                    # du même contenant (ex: 'C' en commande et 'ct' au conditionnement).
+                    if abrege_deja_ecrit_resolu(motor.normalise_texte(unite_cmd)) != l_novo:
                         r.couleur_l = motor.COULEUR_UNITE_TRANSFORMEE
                         r.commentaire_l = (
                             f"Unité de commande changée en '{l_novo}' d'après le conditionnement "
@@ -1225,10 +1270,9 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
             if motor.normalise_texte(l_novo) != motor.normalise_texte(unite_cmd):
                 r.nouveau_l = l_novo
                 # Abréviation déjà reconnue du bon récipient (ex: 'SACH' pour 'sachet') :
-                # uniformise en silence, pas une incohérence.
-                abrege_reconnu = ABREVIATIONS_CONTENANT_RECONNUES.get(
-                    motor.normalise_texte(unite_cmd))
-                if abrege_reconnu != mot_piece:
+                # uniformise en silence, pas une incohérence. Comparaison sur la forme
+                # canonique (voir abrege_deja_ecrit_resolu).
+                if abrege_deja_ecrit_resolu(motor.normalise_texte(unite_cmd)) != l_novo:
                     r.couleur_l = motor.COULEUR_UNITE_TRANSFORMEE
                     r.commentaire_l = (
                         f"Unité de commande changée en '{l_novo}' d'après le conditionnement "
@@ -1496,9 +1540,9 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
                             r.nouveau_l = l_novo
                             # Abréviation déjà reconnue du bon récipient (ex: 'BQT' pour
                             # 'barquette') : uniformise en silence, pas une incohérence.
-                            abrege_reconnu = ABREVIATIONS_CONTENANT_RECONNUES.get(
-                                motor.normalise_texte(unite_cmd))
-                            if abrege_reconnu != mot:
+                            # Comparaison sur la forme canonique (voir
+                            # abrege_deja_ecrit_resolu).
+                            if abrege_deja_ecrit_resolu(motor.normalise_texte(unite_cmd)) != l_novo:
                                 r.couleur_l = motor.COULEUR_UNITE_TRANSFORMEE
                                 r.commentaire_l = (
                                     f"Unité de commande changée en '{l_novo}' d'après le "
@@ -1592,6 +1636,39 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
                         "prix de référence non recalculé automatiquement dans ce cas.")
                     return r
 
+                # Ratio qui ne correspond ni à 1 ni à la quantité TOTALE du conditionnement
+                # ('CARTON DE 4 X 2,5 KG' = 10 kg), mais au SOUS-niveau lui-même (ici 2,5 kg) —
+                # ET l'unité de commande déjà écrite ne nomme pas le récipient EXTÉRIEUR (ex:
+                # 'SACH', pas 'CARTON') : la personne a vraisemblablement voulu désigner ce
+                # sous-niveau (un sachet de 2,5 kg), pas le carton entier. Contrairement à la
+                # règle ci-dessus (ratio_entier, qui détecte un sous-niveau compté EN PIÈCES et
+                # bascule D en 'PC'), ici le sous-niveau est lui-même un POIDS/VOLUME : D reste
+                # KG/L (toujours vendu au poids, juste par sachet plutôt que par carton entier),
+                # seule l'unité de commande est en question. Le prix est déjà cohérent avec cette
+                # lecture — on ne touche ni K ni L, on pose juste une question de vérification.
+                # Demandé le 2026-11-30 (fichier LOIRET, lignes 50+, Conditionnement "Carton de 4
+                # x 2,5 kg", Unité de commande 'SACH').
+                m_sous_niveau = (RE_CONTENANT_PUIS_MULT.match(conditionnement)
+                                 or RE_CONTENANT_PUIS_MULT_SACHET.match(conditionnement))
+                if (m_sous_niveau and mot
+                        and motor.normalise_texte(unite_cmd) != motor.normalise_texte(mot)):
+                    _, _n_sous_texte, qty_sous_texte, unite_sous = m_sous_niveau.groups()
+                    quantite_sous = round(
+                        motor._nombre(qty_sous_texte) * motor.FACTEUR_VERS_KG_OU_L[unite_sous.lower()], 4)
+                    tolerance_sous = max(0.05, motor.TOLERANCE_RATIO * quantite_sous)
+                    if (abs(quantite_sous - quantite) > tolerance_qte
+                            and abs(ratio_prix - quantite_sous) <= tolerance_sous):
+                        r.couleur_l = motor.COULEUR_A_VERIFIER
+                        r.commentaire_l = (
+                            f"Prix déjà cohérent (ratio Prix commande ÷ Prix référence = "
+                            f"{round(ratio_prix, 3)}) avec le sous-niveau du conditionnement "
+                            f"('{conditionnement}' = {quantite_sous} {base} chacun), pas avec le "
+                            f"récipient extérieur en entier ({round(quantite, 3)} {base}) — "
+                            f"l'unité de commande ('{unite_cmd}') désigne-t-elle bien un seul "
+                            f"de ces sous-niveaux ({quantite_sous} {base}) ? À vérifier, rien "
+                            "n'est changé automatiquement.")
+                        return r
+
                 base_ref_norm = motor.normalise_texte(unite_ref)
                 d_novo = base.upper()
                 d_change = base_ref_norm not in ("kg", "l", "litre")
@@ -1667,9 +1744,10 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
                     # récipient (ex: 'BQT' pour 'barquette') — pas une incohérence, juste une
                     # autre façon d'écrire la même chose : on uniformise vers le mot en entier,
                     # mais silencieusement (pas de couleur/commentaire pour une simple réécriture).
-                    abrege_reconnu = ABREVIATIONS_CONTENANT_RECONNUES.get(
-                        motor.normalise_texte(unite_cmd))
-                    if abrege_reconnu == mot:
+                    # Comparaison sur la forme canonique (voir abrege_deja_ecrit_resolu) :
+                    # accepte aussi deux abréviations différentes du même contenant.
+                    if (abrege_deja_ecrit_resolu(motor.normalise_texte(unite_cmd))
+                            == motor.CONTENANT_ABREGE.get(mot, mot.upper())):
                         l_change_silencieux = True
 
                 r.nouveau_d = d_novo
@@ -3260,7 +3338,15 @@ def audite_fournisseur(ws, ws_valeurs, ligne, designation, unite_ref, poids_ref,
     unite_cmd_a_verifier = (resultat.nouveau_l
                              if resultat is not None and resultat.nouveau_l is not None
                              else unite_cmd)
-    if unite_cmd_a_verifier:
+    # Une règle plus précoce a pu déjà poser une simple QUESTION de vérification sur L SANS
+    # proposer de nouvelle valeur (couleur_l posée, nouveau_l resté None — ex: 'CARTON DE 4 X
+    # 2,5 KG' avec Unité de commande 'SACH', ou 'Pot ind x24pc') : cette vérification finale,
+    # qui ne sait que comparer l'unité de commande au conditionnement depuis zéro, écraserait
+    # sinon cette question déjà posée avec sa propre lecture (souvent moins précise, le
+    # récipient EXTÉRIEUR plutôt que le sous-niveau visé). Corrigé le 2026-11-30.
+    deja_signale_sans_valeur = (resultat is not None and resultat.couleur_l is not None
+                                 and resultat.nouveau_l is None)
+    if unite_cmd_a_verifier and not deja_signale_sans_valeur:
         ok, message = verifie_unite_commande_etendue(unite_cmd_a_verifier, conditionnement,
                                                        designation)
         if not ok:
@@ -3275,9 +3361,9 @@ def audite_fournisseur(ws, ws_valeurs, ligne, designation, unite_ref, poids_ref,
             cel_l = ws.cell(row=ligne, column=fournisseur["unite_cmd"])
             if abrege and motor.normalise_texte(abrege) != base_cmd_actuelle:
                 # Abréviation déjà reconnue du bon récipient (ex: 'BTL' pour 'bouteille') :
-                # pas une incohérence, rien à signaler.
-                abrege_reconnu = ABREVIATIONS_CONTENANT_RECONNUES.get(base_cmd_actuelle)
-                if abrege_reconnu != mot_trouve:
+                # pas une incohérence, rien à signaler. Comparaison sur la forme canonique
+                # (voir abrege_deja_ecrit_resolu).
+                if abrege_deja_ecrit_resolu(base_cmd_actuelle) != abrege:
                     marque(cel_l, motor.COULEUR_UNITE_TRANSFORMEE, fournisseur["nom"],
                            f"D'après l'emballage, l'unité de commande semble plutôt être "
                            f"'{abrege}'.")
