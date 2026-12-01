@@ -110,6 +110,13 @@ RE_TYPE = re.compile(
     r"([\d,.]+)\s*(kg|kilo|g|gramme|l|litre|ml|cl|mg)\s*$", re.I)
 RE_LIBRE = re.compile(r"([\d,.]+)\s*(kg|kilo|g|gramme|l|litre|ml|cl|mg)\b", re.I)
 
+# Format de boîte de conserve normalisé ('BOITE 5/1', 'BOITE 3/1'...), mais écrit en abrégé
+# directement comme Unité de référence/de commande ('B5/1', 'B3/1'...) plutôt qu'avec le mot
+# complet 'BOITE' — une unité à part entière reconnue par la base (même famille que
+# RE_FORMAT_BOITE dans audit_general.py, qui ne reconnaît que la forme complète dans le
+# Conditionnement). Demandé le 2026-12-01 (catalogue n°105, fichier LOIRET lignes 442-470).
+RE_FORMAT_BOITE_ABREGE = re.compile(r"^b\s*(\d+)\s*/\s*(\d+)$", re.I)
+
 RE_PIECES_DOUBLE = re.compile(
     r"^\s*(sac|seau|brique|barquette|bidon|outre|colis|pot|sachet|carton|poche)\s+de\s+"
     r"(\d+)\s*x\s*(\d+)\s*pi[eè]ces\s*$", re.I)
@@ -486,8 +493,22 @@ def traite_ligne(unite_ref, poids_ref, designation, conditionnement, unite_cmd, 
     ur = normalise_texte(unite_ref)
     uc = normalise_texte(unite_cmd)
 
+    # --- Priorité -1 : format de boîte de conserve déjà écrit en abrégé ('B5/1', 'B3/1'...) ---
+    # Unité à part entière reconnue par la base (voir RE_FORMAT_BOITE_ABREGE ci-dessus) : rien à
+    # convertir ni à signaler, contrairement à une unité réellement "inhabituelle" — sans ce
+    # cas, D tombait dans le garde-fou final de cette fonction ("Unité de référence inhabituelle
+    # — non convertie automatiquement"), alors que ce n'est pas plus inhabituel que 'BOITE 5/1'
+    # écrit en toutes lettres. Demandé le 2026-12-01 (catalogue n°105).
+    if RE_FORMAT_BOITE_ABREGE.match(ur):
+        return r
+
     # --- Priorité 0 : D et L physiquement incompatibles (l'un en kg, l'autre en L) ---
-    if (ur == "kg" and uc in ("l", "litre")) or (ur in ("l", "litre") and uc == "kg"):
+    # 'kilo'/'kilogramme' sont des synonymes de 'kg' (comme 'litre' l'est déjà de 'l') dans
+    # TOUTE cette fonction, pas seulement ici — demandé le 2026-12-01 (catalogue n°106) : avant
+    # ce correctif, ils n'étaient reconnus nulle part et tombaient dans le garde-fou final
+    # ("Unité de référence inhabituelle"), jamais convertis.
+    if (ur in ("kg", "kilo", "kilogramme") and uc in ("l", "litre")) or (
+            ur in ("l", "litre") and uc in ("kg", "kilo", "kilogramme")):
         qte_cond, base_cond, fiable_cond = extraire_quantite(conditionnement)
         if not fiable_cond:
             valeur_cond, base_cond2 = extrai_numero_conditionnement(conditionnement)
@@ -507,50 +528,90 @@ def traite_ligne(unite_ref, poids_ref, designation, conditionnement, unite_cmd, 
             # l'emporte sur la simple uniformisation kg/L.
             recipient = recipient_conditionnement(conditionnement)
             if recipient and abs(ratio - 1) <= TOLERANCE_RATIO:
-                if unite_ref != base_vraie:
-                    r.nouveau_d = base_vraie
-                r.nouveau_l = recipient
-                r.couleur_d = COULEUR_UNITE_TRANSFORMEE
-                r.couleur_l = COULEUR_UNITE_TRANSFORMEE
-                r.commentaire_d = (
+                # Ne colore/commente QUE le côté qui change réellement — l'un des deux peut
+                # déjà être correct (ex: Unité de référence déjà 'KG', seule l'Unité de
+                # commande, en 'L', était incompatible) : le signaler comme "uniformisé" quand
+                # il ne l'a pas été laisserait croire à tort qu'il a changé. Demandé le
+                # 2026-12-01 (catalogue n°99 suite).
+                d_change = unite_ref != base_vraie
+                l_change = normalise_texte(unite_cmd) != normalise_texte(recipient)
+                texte = (
                     f"Incohérence corrigée : unité de référence ('{unite_ref}') et unité de "
                     f"commande ('{unite_cmd}') étaient physiquement incompatibles (kg vs L). "
                     f"Le conditionnement ('{conditionnement}') nomme un récipient et le prix de "
                     f"commande correspond déjà au prix de référence — comparaison par récipient, "
                     f"pas au {base_vraie.lower()}. Prix inchangés.")
-                r.commentaire_l = r.commentaire_d
+                if d_change:
+                    r.nouveau_d = base_vraie
+                    r.couleur_d = COULEUR_UNITE_TRANSFORMEE
+                    r.commentaire_d = texte
+                if l_change:
+                    r.nouveau_l = recipient
+                    r.couleur_l = COULEUR_UNITE_TRANSFORMEE
+                    r.commentaire_l = texte
                 return r
 
             if abs(ratio - 1) <= TOLERANCE_RATIO or abs(ratio - qte_cond) <= TOLERANCE_RATIO * qte_cond:
                 base_directe = unite_directe_si_quantite_1(conditionnement)
                 if base_directe and qte_cond > 1 and abs(ratio - qte_cond) <= TOLERANCE_RATIO * qte_cond:
                     # "N x 1kg/1L" : le nombre à côté de l'unité vaut 1 -> l'unité de
-                    # référence reste kg/L, seule l'unité de commande devient LOT DE N.
-                    r.nouveau_d = base_directe
-                    r.nouveau_l = f"LOT DE {int(qte_cond)}"
-                    r.couleur_d = COULEUR_LOT_CONFIRME
-                    r.couleur_l = COULEUR_LOT_CONFIRME
-                    r.commentaire_d = (
+                    # référence reste kg/L, seule l'unité de commande devient LOT DE N. Même
+                    # garde-fou que ci-dessus : ne colore/commente que le côté qui change.
+                    d_change = unite_ref != base_directe
+                    l_change = normalise_texte(unite_cmd) != normalise_texte(f"lot de {int(qte_cond)}")
+                    texte = (
                         f"Incohérence corrigée : unité de référence ('{unite_ref}') et unité "
                         f"de commande ('{unite_cmd}') étaient physiquement incompatibles "
                         f"(kg vs L). Le conditionnement ('{conditionnement}') confirme un lot "
                         f"de {int(qte_cond)} unités de 1{base_directe.lower()} — l'unité de "
                         f"référence reste '{base_directe}', l'unité de commande devient "
                         f"LOT DE {int(qte_cond)}. Prix inchangés.")
-                    r.commentaire_l = r.commentaire_d
+                    if d_change:
+                        r.nouveau_d = base_directe
+                        r.couleur_d = COULEUR_LOT_CONFIRME
+                        r.commentaire_d = texte
+                    if l_change:
+                        r.nouveau_l = f"LOT DE {int(qte_cond)}"
+                        r.couleur_l = COULEUR_LOT_CONFIRME
+                        r.commentaire_l = texte
                     return r
-                if unite_ref != base_vraie:
+                # Même garde-fou : "les deux unités sont uniformisées" n'est vrai QUE si les
+                # deux ont effectivement changé — sinon, seule celle qui a changé est
+                # colorée/commentée, avec un texte qui dit explicitement que l'autre était
+                # déjà correcte (pas la même affirmation fausse recopiée des deux côtés).
+                # Demandé le 2026-12-01 (catalogue n°99 suite, fichier LOIRET lignes
+                # 274/277/278 : Unité de commande déjà 'L', correcte, mais colorée/commentée
+                # comme si elle avait aussi été "uniformisée").
+                d_change = unite_ref != base_vraie
+                l_change = unite_cmd != base_vraie
+                if d_change and l_change:
+                    texte = (
+                        f"Incohérence corrigée : unité de référence ('{unite_ref}') et unité de "
+                        f"commande ('{unite_cmd}') étaient physiquement incompatibles (kg vs L). "
+                        f"Le conditionnement ('{conditionnement}') confirme la vraie base : "
+                        f"'{base_vraie}'. Les deux unités sont uniformisées, prix inchangés.")
                     r.nouveau_d = base_vraie
-                if unite_cmd != base_vraie:
+                    r.couleur_d = COULEUR_UNITE_TRANSFORMEE
+                    r.commentaire_d = texte
                     r.nouveau_l = base_vraie
-                r.couleur_d = COULEUR_UNITE_TRANSFORMEE
-                r.couleur_l = COULEUR_UNITE_TRANSFORMEE
-                r.commentaire_d = (
-                    f"Incohérence corrigée : unité de référence ('{unite_ref}') et unité de "
-                    f"commande ('{unite_cmd}') étaient physiquement incompatibles (kg vs L). "
-                    f"Le conditionnement ('{conditionnement}') confirme la vraie base : "
-                    f"'{base_vraie}'. Les deux unités sont uniformisées, prix inchangés.")
-                r.commentaire_l = r.commentaire_d
+                    r.couleur_l = COULEUR_UNITE_TRANSFORMEE
+                    r.commentaire_l = texte
+                elif d_change:
+                    r.nouveau_d = base_vraie
+                    r.couleur_d = COULEUR_UNITE_TRANSFORMEE
+                    r.commentaire_d = (
+                        f"Unité de référence changée de '{unite_ref}' vers '{base_vraie}' : le "
+                        f"conditionnement ('{conditionnement}') confirme cette base — l'unité "
+                        f"de commande ('{unite_cmd}') était déjà correcte, elle n'est pas "
+                        "modifiée. Prix inchangés.")
+                elif l_change:
+                    r.nouveau_l = base_vraie
+                    r.couleur_l = COULEUR_UNITE_TRANSFORMEE
+                    r.commentaire_l = (
+                        f"Unité de commande changée de '{unite_cmd}' vers '{base_vraie}' : le "
+                        f"conditionnement ('{conditionnement}') confirme cette base — l'unité "
+                        f"de référence ('{unite_ref}') était déjà correcte, elle n'est pas "
+                        "modifiée. Prix inchangés.")
                 return r
 
         r.couleur_l = COULEUR_RATIO_SUSPECT
@@ -619,8 +680,8 @@ def traite_ligne(unite_ref, poids_ref, designation, conditionnement, unite_cmd, 
     # --- Priorité B : unité déjà KG/L, ou convertible via E ---
     designation_approximative = bool(APPROXIMATIF.search(str(designation or "")))
 
-    if ur == "kg" or ur in ("l", "litre"):
-        base_actuelle = "KG" if ur == "kg" else "L"
+    if ur in ("kg", "kilo", "kilogramme") or ur in ("l", "litre"):
+        base_actuelle = "KG" if ur in ("kg", "kilo", "kilogramme") else "L"
         if unite_ref != base_actuelle:
             r.nouveau_d = base_actuelle  # normalisation de casse seule
 
@@ -676,7 +737,7 @@ def traite_ligne(unite_ref, poids_ref, designation, conditionnement, unite_cmd, 
             ratio_actuel = prix_cmd / prix_ref
 
             if abs(ratio_actuel - 1) <= TOLERANCE_RATIO:
-                if normalise_texte(unite_cmd) not in ("kg", "l", "litre"):
+                if normalise_texte(unite_cmd) not in ("kg", "kilo", "kilogramme", "l", "litre"):
                     r.nouveau_l = base_actuelle
                     r.couleur_l = COULEUR_UNITE_TRANSFORMEE
                     r.commentaire_l = (
@@ -774,6 +835,45 @@ def traite_ligne(unite_ref, poids_ref, designation, conditionnement, unite_cmd, 
             poids, avertissement = resout_quantite_reference(poids_ref_num, qte_cond, fiable_cond, qte_desig)
             if poids and poids > 0 and prix_ref:
                 nouveau_k = round(prix_ref / poids, 4)
+                # Si l'Unité de commande est déjà 'KG'/'L' ET que le Prix de commande confirme
+                # déjà ce même poids (M ≈ K ÷ poids, donc M ≈ nouveau_k), D et L sont déjà
+                # cohérents entre eux via ce poids par pièce — rien à convertir ni à signaler.
+                # Sans ce garde-fou, D (déjà 'PC'/'unité', un choix valide) était converti vers
+                # 'KG' quand même, et M se retrouvait signalé par ailleurs comme incohérent avec
+                # ce nouveau D (Unité de référence = Unité de commande, prix différents) — alors
+                # que le seul "problème" était ce changement de D non nécessaire. Trouvé le
+                # 2026-11-30 (catalogue n°95, ex. fichier LOIRET ligne 230 : D='PC' 0,47€,
+                # L='KG' 4,68€, poids retenu 0,1 kg — 0,47 ÷ 0,1 = 4,7€/kg, déjà cohérent avec
+                # 4,68€ à 0,4% près).
+                if (uc in ("kg", "kilo", "kilogramme", "l", "litre") and prix_cmd
+                        and abs(prix_cmd - nouveau_k) <= TOLERANCE_RATIO * nouveau_k):
+                    return r
+                # Ratio entier "propre" (ex: 12.0, pas 12.3) alors que D est déjà à la pièce :
+                # le Prix de commande couvre vraisemblablement ce nombre de pièces (peu importe
+                # ce que dit l'Unité de commande actuelle, souvent un simple groupage générique
+                # comme 'C'/carton) — rien ne confirme NI n'infirme cette lecture depuis le
+                # Conditionnement (absent ici) ou la Désignation, donc on ne force aucune
+                # conversion ; on signale juste l'incertitude avec la meilleure estimation,
+                # plutôt que de forcer D vers 'KG' sur la seule base d'un poids par pièce qui ne
+                # prouve rien de plus. Demandé le 2026-12-01 (catalogue n°102, fichier LOIRET
+                # lignes 402/403 : Conditionnement vide, Désignation fournisseur '100GX1' ne
+                # donnant qu'un poids par pièce, ratio = 12.0 exact).
+                if prix_cmd:
+                    ratio_direct = prix_cmd / prix_ref
+                    ratio_entier_direct = round(ratio_direct)
+                    if (ratio_entier_direct >= 2
+                            and abs(ratio_direct - ratio_entier_direct)
+                            <= TOLERANCE_RATIO * ratio_entier_direct):
+                        r.couleur_m = COULEUR_A_VERIFIER
+                        r.commentaire_m = (
+                            "Impossible de savoir avec certitude à quoi correspond ce prix — "
+                            "rien dans le Conditionnement ni la Désignation ne le confirme. Le "
+                            f"ratio Prix commande ÷ Prix référence ({prix_cmd} ÷ {prix_ref} = "
+                            f"{round(ratio_direct, 3)}) suggère probablement "
+                            f"{ratio_entier_direct} pièces (Unité de référence déjà "
+                            f"'{unite_ref}'). À vérifier manuellement, rien n'est modifié "
+                            "automatiquement.")
+                        return r
                 r.nouveau_d = "KG"
                 r.nouveau_k = nouveau_k
                 r.nouveau_e = "VIDER"
@@ -851,6 +951,33 @@ def traite_ligne(unite_ref, poids_ref, designation, conditionnement, unite_cmd, 
             r.commentaire_l = r.commentaire_k
             return r
 
+        # Avant de proposer une conversion en KG/L : si le ratio Prix commande ÷ Prix
+        # référence correspond exactement au premier nombre du Conditionnement suivi de "x"
+        # (ex: 'Carton de 6 x 1 pièce' -> 6, 'Carton de 8 x 1 sachet 250g' -> 8), c'est un
+        # signe fort que le produit est vendu À LA PIÈCE (un "N x ..." décrit N unités), pas
+        # au poids total du contenant — même quand le format exact n'est pas reconnu par
+        # extraire_nombre_pieces ci-dessus (ex: 'pièce' au singulier, ou un poids collé après
+        # le nom d'un contenant intérieur comme 'sachet'). On NE PROPOSE PAS la conversion en
+        # KG dans ce cas (elle contredirait le ratio), mais on ne bascule pas non plus
+        # automatiquement vers 'PC' : la décision métier (garder le contenant tel quel, ou le
+        # remplacer par 'PC') n'a pas encore été tranchée — demandé explicitement le
+        # 2026-11-30 (fichier LOIRET, lignes 108 et 125).
+        m_compte_brut = re.match(r"^\s*\w+\s+de\s+(\d+)\s*x\s*", conditionnement or "", re.I)
+        ratio_brut_cont = (prix_cmd / prix_ref) if (prix_ref and prix_cmd) else None
+        if m_compte_brut and ratio_brut_cont is not None:
+            n_brut = int(m_compte_brut.group(1))
+            if n_brut >= 2 and abs(ratio_brut_cont - n_brut) <= TOLERANCE_RATIO * n_brut:
+                r.couleur_d = COULEUR_A_VERIFIER
+                r.commentaire_d = (
+                    f"Unité de référence ('{unite_ref}') laissée telle quelle : le ratio Prix "
+                    f"commande ÷ Prix référence ({prix_cmd} ÷ {prix_ref} = "
+                    f"{round(ratio_brut_cont, 3)}) correspond exactement aux {n_brut} unités "
+                    f"du conditionnement ('{conditionnement}') — le produit semble vendu À LA "
+                    "PIÈCE, pas au poids total. Décision métier en attente (garder ce "
+                    "contenant, ou le remplacer par 'PC') — à ne pas convertir en KG/L dans ce "
+                    "cas.")
+                return r
+
         qte_cond, base_cond, fiable_cond = extraire_quantite(conditionnement)
         qte_desig, base_desig = extraire_quantite_designation(designation)
         poids, avertissement = resout_quantite_reference(poids_ref_num, qte_cond, fiable_cond, qte_desig)
@@ -887,6 +1014,14 @@ def traite_ligne(unite_ref, poids_ref, designation, conditionnement, unite_cmd, 
 CATEGORIES_COMMANDE = {
     "kg": "kg", "pu": "pc", "pot": "pc", "l": "l", "piece": "pc", "pièce": "pc",
     "bqt": "barquette", "sac": "sac", "bt.": "bouteille", "bt": "bouteille",
+    # 'c' (abréviation très fréquente de 'carton') n'était reconnue nulle part ici : restait
+    # littéralement 'c' après normalise_texte, ce qui la faisait tomber dans le test de faute de
+    # frappe de verifie_unite_commande_etendue (juste après, voir ce fichier) — 'c' et 'l' ne
+    # diffèrent que d'une lettre, donc TOUTE ligne avec Unité de commande 'C' non protégée par
+    # ailleurs (ratio_pc_deja_confirme) était signalée à tort "ressemble à une faute de frappe
+    # de 'L'", y compris quand le Conditionnement décrit clairement plusieurs articles ("12x1lot",
+    # "6x4pieces"...) — demandé le 2026-12-01 (catalogue n°103, 52 lignes du fichier LOIRET).
+    "c": "carton",
 }
 
 

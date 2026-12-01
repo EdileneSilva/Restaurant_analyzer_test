@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(pytest test_non_regression_audit_general.py)",
+      "Bash(pytest test_non_regression_audit_commentaires.py)",
+      "Bash(pytest test_non_regression_pretraitement.py)",
+      "Bash(docker compose ps)",
+      "Bash(docker compose logs *)"
+    ]
+  }
+}
