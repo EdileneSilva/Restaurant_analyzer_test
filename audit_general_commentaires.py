@@ -196,6 +196,16 @@ motor.RE_LIBRE = re.compile(rf"([\d,.]+)\s*({_UNITES_REGEX})\b", re.I)
 # ('1,2KGx6') — fréquent dans la Désignation fournisseur (texte libre), contrairement au
 # Conditionnement, plus structuré, où RE_LIBRE (avec \b) suffit.
 RE_QUANTITE_DESIGNATION = re.compile(rf"([\d,.]+)\s*({_UNITES_REGEX})(?![a-wyzà-öø-ÿ])", re.I)
+
+# Même multiplicateur collé ('125GX4'), mais en capturant aussi le nombre lui-même (pas
+# seulement poids+unité comme RE_QUANTITE_DESIGNATION ci-dessus) : utile quand le Conditionnement
+# ne nomme qu'un "lot" sans en préciser la taille (ex: '12x1lot') — la vraie taille du lot (ici
+# 4) ne se lit alors QUE dans la Désignation fournisseur/de l'article, collée juste après le
+# poids d'une pièce. Demandé le 2026-12-01 (catalogue n°101, fichier LOIRET lignes 378/380/382
+# et plusieurs autres : Conditionnement '12x1lot', Désignation fournisseur '...125GX4' — le
+# ratio (48) correspond à 12 lots × 4 pièces, jamais confirmé jusqu'ici faute de connaître la
+# taille du lot).
+RE_MULTIPLICATEUR_COLLE_DESIGNATION = re.compile(rf"([\d,.]+)\s*({_UNITES_REGEX})x(\d+)\b", re.I)
 # Mot de récipient trouvé dans le Conditionnement -> mot écrit dans l'Unité de commande. Pour
 # un mot déjà dans la liste d'unités acceptées par la base (voir la feuille 'Unités' du
 # fichier de référence métier), on garde ce mot tel quel (juste la bonne orthographe/casse).
@@ -600,8 +610,11 @@ RE_CONTENANT_NX_M_PIECES = re.compile(
 # lignes 273, 279-291 notamment).
 _MOT_COMPTAGE_FINAL_SANS_CONTENANT = (
     rf"(?!(?:{_UNITES_REGEX})s?\b)(?!(?:{'|'.join(MOTS_CONTENANT)})s?\b)[A-Za-zÀ-ÿ]+")
+# Le mot de comptage lui-même est capturé (3e groupe) depuis le 2026-12-01 (catalogue n°101) :
+# distinguer "lot" (une taille cachée, voir RE_MULTIPLICATEUR_COLLE_DESIGNATION) des autres mots
+# de comptage génériques (portions, tranches...), qui n'ont pas cette ambiguïté.
 RE_PIECES_NX_M_SANS_CONTENANT = re.compile(
-    rf"^\s*(\d+)\s*x\s*(\d+)\s*{_MOT_COMPTAGE_FINAL_SANS_CONTENANT}\s*$", re.I)
+    rf"^\s*(\d+)\s*x\s*(\d+)\s*({_MOT_COMPTAGE_FINAL_SANS_CONTENANT})\s*$", re.I)
 
 # Même format "N1 x N2 <récipient>", mais SANS aucun poids/volume donné (ex: '6x1barquette',
 # '8x1sachet') — ici le récipient nommé EST un vrai récipient connu (pas un mot de comptage
@@ -708,7 +721,24 @@ def piece_carton_candidats(unite_ref, conditionnement):
     m = RE_PIECES_NX_M_SANS_CONTENANT.match(conditionnement)
     if m:
         n1, n2 = int(m.group(1)), int(m.group(2))
-        return [n1, n2, n1 * n2], None, None, None, None, None
+        mot_comptage = motor.normalise_texte(m.group(3))
+        # "lot" est gardé (pas réduit à None comme les autres mots de comptage génériques) : il
+        # signale au consommateur (_traite_ligne_etendue_nucleo) qu'un "lot" est une taille
+        # CACHÉE, pas une pièce atomique — voir RE_MULTIPLICATEUR_COLLE_DESIGNATION, catalogue
+        # n°101.
+        mot_piece_nx_m = mot_comptage if mot_comptage in ("lot", "lots") else None
+        return [n1, n2, n1 * n2], mot_piece_nx_m, None, None, None, None
+    # Même format "N1 x N2 <récipient CONNU>" (ex: '6x4pots'), mais avec l'Unité de référence
+    # DÉJÀ à la pièce (D='PC', pas le récipient lui-même — voir RE_CONTENANT_UNIQUE_SANS_POIDS
+    # plus haut pour ce cas-là) : le récipient devient mot_piece, comme pour tout autre format où
+    # un récipient est nommé — même traitement que 'CARTON 14 SACHETS DE 350 GR' plus bas, juste
+    # sans poids connu depuis le Conditionnement lui-même (poids_piece=None). Demandé le
+    # 2026-12-01 (catalogue n°101, fichier LOIRET lignes 377/379/389/393 : "6x4pots"/"12x4pots",
+    # D déjà 'PC', ratio = N1×N2 confirmé).
+    m = RE_CONTENANT_UNIQUE_SANS_POIDS.match(conditionnement)
+    if m:
+        n1, n2, mot = int(m.group(1)), int(m.group(2)), m.group(3)
+        return [n1, n2, n1 * n2], motor.normalise_texte(mot), None, None, None, None
     # Récipient extérieur contenant N récipients intérieurs NOMMÉS ('CARTON DE 12 PLAQUES',
     # 'COLIS DE 12 BARQUETTES') : vérifié AVANT RE_CONTENANT_PIECES_SEULEMENT ci-dessous,
     # devenu généraliste (n'importe quel mot de comptage final) — sinon ce motif plus
@@ -1371,6 +1401,49 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
         total_pieces = candidats_pieces[-1]
         candidat_ok = next((c for c in candidats_pieces if abs(ratio - c) <= motor.TOLERANCE_RATIO * c), None)
 
+        # Conditionnement du type "N x 1 LOT" (mot_piece == 'lot') : le "1" n'est qu'un
+        # compte de lots, pas la taille du lot elle-même — celle-ci n'est écrite NULLE PART
+        # dans le Conditionnement, seulement collée après le poids d'une pièce dans la
+        # Désignation fournisseur/de l'article (ex: '125GX4' -> 1 lot = 4 pièces de 125g).
+        # Si le ratio ne colle à rien de connu jusqu'ici, on cherche cette taille cachée avant
+        # de signaler une incohérence. Demandé le 2026-12-01 (catalogue n°101, fichier LOIRET
+        # lignes 378/380/382/383/385... : Conditionnement '12x1lot', Désignation fournisseur
+        # '...125GX4', ratio = 48 = 12 lots × 4 pièces).
+        if candidat_ok is None and mot_piece in ("lot", "lots"):
+            for texte in (desig_fourn, designation):
+                m_lot = RE_MULTIPLICATEUR_COLLE_DESIGNATION.search(texte or "")
+                if not m_lot:
+                    continue
+                qty_str, unite_str, taille_lot_str = m_lot.groups()
+                try:
+                    poids_lot = motor._nombre(qty_str) * motor.FACTEUR_VERS_KG_OU_L[unite_str.lower()]
+                except (KeyError, ValueError):
+                    continue
+                taille_lot = int(taille_lot_str)
+                # Le poids collé doit rester DANS LE MÊME ORDRE DE GRANDEUR que le poids d'une
+                # pièce déjà connu (E, colonne Poids à l'unité de référence) — sinon ce nombre
+                # pourrait décrire tout autre chose (ex: un poids total, une référence) et le
+                # confondre avec la taille du lot serait une pure coïncidence. Tolérance large
+                # (20 %, pas la tolérance standard à 3 %) : ce n'est qu'un garde-fou de
+                # vraisemblance, la confirmation déterminante reste le ratio Prix commande ÷
+                # Prix référence testé juste en dessous — deux Désignations (article vs
+                # fournisseur) peuvent légitimement arrondir le poids d'une pièce différemment
+                # (ex: 90g contre 100g annoncés pour le même flan — règle n°101 initiale trop
+                # stricte ici, ratée sur la ligne 385 malgré un ratio = 48.0 exact).
+                if poids_ref:
+                    try:
+                        poids_ref_num = float(str(poids_ref).replace(",", "."))
+                    except (TypeError, ValueError):
+                        continue
+                    if abs(poids_lot - poids_ref_num) > max(0.02, 0.2 * poids_ref_num):
+                        continue
+                total_pieces_etendu = total_pieces * taille_lot
+                if abs(ratio - total_pieces_etendu) <= motor.TOLERANCE_RATIO * total_pieces_etendu:
+                    total_pieces = total_pieces_etendu
+                    candidat_ok = total_pieces_etendu
+                    candidats_pieces = [c * taille_lot for c in candidats_pieces]
+                break
+
         # Le ratio ne confirme aucun nombre de pièces, mais le poids d'une pièce est connu —
         # teste si le ratio correspond plutôt au POIDS TOTAL (total_pieces × poids d'une
         # pièce) : le produit est alors vendu/comparé au poids, pas à la pièce (ex: miel en
@@ -1511,16 +1584,47 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
             # de récipient intérieur nommé) — l'imposer en L écraserait à tort un vrai récipient
             # déjà correct ('CARTON').
             l_novo = motor.CONTENANT_ABREGE.get(mot_piece, mot_piece.upper())
-            if motor.normalise_texte(l_novo) != motor.normalise_texte(unite_cmd):
+            # Abréviation déjà reconnue du bon récipient (ex: 'SACH' pour 'sachet', 'CT' pour
+            # 'carton') : résolue sur la forme canonique (abrege_deja_ecrit_resolu), pas le
+            # texte brut, pour reconnaître aussi deux abréviations différentes du même mot.
+            deja_equivalent = abrege_deja_ecrit_resolu(motor.normalise_texte(unite_cmd))
+            if (motor.normalise_texte(l_novo) != motor.normalise_texte(unite_cmd)
+                    # Unité de commande ACTUELLE déjà une abréviation reconnue d'un AUTRE
+                    # récipient de groupage (ex: déjà 'C' pour 'carton', alors que mot_piece ne
+                    # décrit ici que la PIÈCE individuelle, ex: 'pot' dans '6x4pots', sans nom
+                    # séparé pour le regroupement lui-même, mot_ext_imbrique vide) : ce n'est
+                    # pas une unité vague à préciser avec le mot de la pièce — juste une autre
+                    # façon, déjà correcte, de nommer l'emballage groupé, qu'on n'écrase pas.
+                    # Même garde-fou que pour "LOT DE N" (catalogue n°99). Ne bloque PAS la
+                    # simple uniformisation d'abréviation ci-dessous (même récipient, texte
+                    # différent) — seulement un changement vers un récipient VRAIMENT différent.
+                    # Demandé le 2026-12-01 (catalogue n°101 suite, fichier LOIRET lignes
+                    # 377/379/389/393... : 'pot' est la pièce, pas le nom du regroupement —
+                    # 'C'/'CARTON' reste correct).
+                    and not (deja_equivalent and deja_equivalent != l_novo)):
                 r.nouveau_l = l_novo
-                # Abréviation déjà reconnue du bon récipient (ex: 'SACH' pour 'sachet') :
-                # uniformise en silence, pas une incohérence. Comparaison sur la forme
-                # canonique (voir abrege_deja_ecrit_resolu).
-                if abrege_deja_ecrit_resolu(motor.normalise_texte(unite_cmd)) != l_novo:
+                # Même abréviation déjà reconnue du bon récipient : uniformise en silence, pas
+                # une incohérence.
+                if deja_equivalent != l_novo:
                     r.couleur_l = motor.COULEUR_UNITE_TRANSFORMEE
                     r.commentaire_l = (
                         f"Unité de commande changée en '{l_novo}' d'après le conditionnement "
                         f"('{conditionnement}').")
+            elif deja_equivalent and deja_equivalent != l_novo:
+                # Le renommage a été sciemment évité ci-dessus (Unité de commande déjà un
+                # récipient de groupage valide, juste différent du mot de la pièce) — le ratio
+                # confirme déjà que ce regroupement entier (candidat_ok == total_pieces) est
+                # bien ce qui est vendu : la passe finale de vérification (verifie_unite_
+                # commande_etendue, qui ne connaît pas le prix) ne doit pas re-signaler cette
+                # même Unité de commande comme incohérente avec un mot trouvé ailleurs (ex: la
+                # Désignation) — même mécanisme que la règle n°96. Limité à CE cas précis (pas
+                # un sentinel général pour toute la fonction) : un désaccord Désignation/Unité
+                # de commande qui reste indépendant du nombre de pièces (ex: catalogue n°99,
+                # lignes 55/56 du fichier MDC_IMPORT_MARCHE) continue d'être signalé normalement.
+                # Demandé le 2026-12-01 (catalogue n°101 suite, fichier LOIRET lignes
+                # 377/379/389/393... : "Unité de commande ('C') ressemble à une faute de frappe
+                # de 'L'" réapparaissait une fois le renommage vers 'POT' annulé).
+                r.ratio_pc_deja_confirme = True
 
         if poids_piece and not poids_ref:
             # Le poids d'UNE pièce est écrit explicitement dans le conditionnement (ex: 'DE

@@ -105,6 +105,8 @@ confirmés dans `pret_pour_audit/`), gravité pressentie, et si une règle exist
 - 97. Unité de référence 'PC' + Unité de commande déjà 'KG' signalée à tort comme incohérente, alors que le ratio confirme exactement le prix au kg via le poids d'une pièce (même famille que la règle n°95, mais pour un Conditionnement reconnu par un motif strict)
 - 98. Prix de commande couvrant un SOUS-niveau du conditionnement (une pièce individuelle, un sachet/barquette intermédiaire, ou un format "NxQTÉ" sans récipient nommé) signalé à tort comme incohérent, alors qu'il correspondait déjà exactement à ce sous-niveau — plusieurs formats de Conditionnement jamais reconnus ou mal interprétés
 - 99. "- PRECO Nj" (délai de livraison) cassait silencieusement ~168 lignes du fichier LOIRET ; formats "N1xN2<comptage>"/"NxN2<contenant>" sans récipient nommé jamais reconnus ; Unité de référence à la pièce déjà cohérente via son poids forcée à tort vers KG
+- 100. Moteur partagé : Unité de référence et Unité de commande physiquement incompatibles (kg vs L) — le côté déjà correct était coloré/commenté comme "uniformisé" même quand il n'avait pas changé
+- 101. Deux formats "NxN2<mot>" supplémentaires jamais reconnus : récipient CONNU avec Unité de référence déjà 'PC' (ratio = N1×N2) ; "lot" dont la taille n'est écrite que dans la Désignation fournisseur
 
 **En ajoutant une règle n°82+ : ajouter aussi une ligne ici**, dans l'ordre numérique, sinon
 l'index devient faux et inutile.
@@ -2885,3 +2887,145 @@ sources) — TOTAUX/TOTAUX_CELLULES mis à jour ((744, 1280) → (743, 1279) ;
 Désignation/Désignation fournisseur signalé au lieu d'un remplissage silencieux arbitraire,
 vérifié manuellement sur chacune des trois). Les 3 suites de non-régression passent. Docker
 reconstruit, HTTP 200 vérifié.
+
+### 100. Moteur partagé : Unité de référence et Unité de commande physiquement incompatibles (kg vs L) — le côté déjà correct était coloré/commenté comme "uniformisé" même quand il n'avait pas changé
+
+Signalé par l'utilisatrice le 2026-12-01, fichier LOIRET lignes 274/277/278 : "o que exatamente
+você implementou para as linhas 274,277,278 pois o comentário da unidade de comando parece
+estranho, não seria o caso de avaliar qual é a justa e nesse caso por exemplo assinalar somente
+unidade de referência que foge de tudo que tem a ver com o formato do produto". Trois lignes de
+crème (liquide ou liée), Unité de référence 'KG' (faux, le produit est liquide), Unité de
+commande déjà 'L' (juste, cohérent avec le Conditionnement "5x1L"/"6x1L"), Prix de référence =
+Prix de commande. Le message affiché sur les DEUX colonnes disait "Les deux unités sont
+uniformisées" — alors que seule D avait réellement besoin de changer, L était déjà correcte.
+
+Cause : dans le moteur partagé (`first_scripts/first_attempt_v2_prototype.py`, "Priorité 0 :
+D et L physiquement incompatibles", fonction `traite_ligne`), les trois branches de ce cas
+(récipient nommé + ratio ≈ 1 ; "N x 1kg/1L" → LOT DE N ; cas générique) coloraient et
+commentaient systématiquement LES DEUX côtés (`couleur_d`/`couleur_l`, avec le même texte
+`commentaire_d`/`commentaire_l`), sans jamais vérifier si `nouveau_d`/`nouveau_l` avait
+réellement été posé pour chacun. Code pré-existant, pas touché lors des règles 95/97/98/99
+(qui portaient sur d'autres parties du moteur) — resurgi visible sur ces lignes une fois le
+Conditionnement correctement lu par ailleurs.
+
+Corrigé dans les trois branches : calcul explicite de `d_change`/`l_change` (le côté change
+réellement ou non), et coloration/commentaire posés SEULEMENT pour le(s) côté(s) qui change(nt).
+Quand seul un côté change, le texte le dit explicitement ("l'unité de commande/référence était
+déjà correcte, elle n'est pas modifiée") au lieu de prétendre que les deux ont été uniformisés.
+
+Validé : avant/après cellule à cellule sur les 7 fichiers réels + LOIRET, les deux moteurs
+séparément. **MDC_IMPORT_MARCHE change réellement** (lignes 142/143/145 : Unité de référence
+déjà 'KG', faussement colorée "uniformisée" — ne l'est plus ; ligne 145 : le commentaire sur
+l'Unité de commande devient explicite sur le fait que l'Unité de référence était déjà bonne) —
+TOTAUX/TOTAUX_CELLULES mis à jour ((165, 673) → (165, 670) ; 696 → 693). Les 6 autres fichiers
+de référence inchangés. Sur LOIRET : lignes 274/277/278 corrigées comme demandé (seule D est
+colorée/commentée désormais, L reste intacte). Les 3 suites de non-régression passent. Docker
+reconstruit, HTTP 200 vérifié.
+
+### 101. Deux formats "NxN2<mot>" supplémentaires jamais reconnus : récipient CONNU avec Unité de référence déjà 'PC' (ratio = N1×N2) ; "lot" dont la taille n'est écrite que dans la Désignation fournisseur
+
+Signalé par l'utilisatrice le 2026-12-01, fichier LOIRET : "linha 377, 379, 389, 393 etc... na
+verdade tudo está correto, o ratio é exatamente o valor da multiplicação do conditionnement, e
+logo o preço é por peça, pois note que tem pot como unidade e não kg... o caso 378, 380, 382,
+383, 385 e outros parecidos é um pouco mais especial, ele mostra o preço de 12 lots, porém só da
+pra saber que o lot tem 4 na designation fournisseur, tem vários desse tipo nesse arquivo".
+
+Deux causes, toutes les deux des variantes du format bare "N1 x N2 <mot>" déjà généralisé en
+partie par la règle n°99 (catalogue n°99, `RE_PIECES_NX_M_SANS_CONTENANT`) :
+
+1. **Récipient CONNU (ex: 'pot') au lieu d'un mot de comptage générique, avec Unité de référence
+   déjà 'PC'** (ex: '6x4pots', '12x4pots') : `RE_PIECES_NX_M_SANS_CONTENANT` exclut déjà
+   volontairement les vrais récipients connus (voir règle n°99) — mais rien ne les reconnaissait
+   NON PLUS quand l'Unité de référence était déjà à la pièce (contrairement à `RE_CONTENANT_
+   UNIQUE_SANS_POIDS`, règle n°99 suite, qui ne couvrait que le cas où le récipient EST
+   l'Unité de référence elle-même, ex: D='BARQUETTE'). La ligne tombait dans le moteur
+   partagé, qui forçait à tort D vers 'KG' — alors que le ratio confirmait déjà exactement
+   N1×N2 (le nombre total de récipients), D restant 'PC' à juste titre.
+2. **"N x 1 LOT"** (ex: '12x1lot') : le "1" n'est qu'un compte de lots, pas la taille du lot —
+   celle-ci n'est écrite NULLE PART dans le Conditionnement, seulement collée après le poids
+   d'une pièce dans la Désignation fournisseur/de l'article (ex: '125GX4' → 1 lot = 4 pièces de
+   125g). Le ratio (12 × 4 = 48) ne pouvait donc jamais être confirmé par le Conditionnement
+   seul, menant au même forçage erroné vers 'KG'.
+
+Corrections, dans `audit_general.py` ET `audit_general_commentaires.py` :
+
+- `piece_carton_candidats()` reconnaît maintenant aussi le format bare "N1 x N2 <récipient
+  connu>" (réutilise `RE_CONTENANT_UNIQUE_SANS_POIDS`, déjà défini pour la règle n°99 suite) —
+  le récipient devient `mot_piece`, exactement comme pour tout autre format où un récipient est
+  nommé (même traitement que 'CARTON 14 SACHETS DE 350 GR').
+- `RE_PIECES_NX_M_SANS_CONTENANT` capture maintenant aussi le mot de comptage lui-même (3e
+  groupe), pour distinguer "lot"/"lots" (une taille cachée) des autres mots génériques.
+- Nouveau motif `RE_MULTIPLICATEUR_COLLE_DESIGNATION` ('125GX4') : quand le mot de comptage est
+  "lot" et qu'aucun candidat ne confirme déjà le ratio, cherche ce motif dans la Désignation
+  fournisseur puis l'article, vérifie que le poids collé correspond au poids d'une pièce déjà
+  connu (colonne E, à la tolérance standard près — sinon ce nombre pourrait décrire tout autre
+  chose), et teste le ratio contre N1 × (taille du lot trouvée). Si confirmé, le total de pièces
+  est mis à jour en conséquence pour tout le reste du traitement (silencieux, comme tout autre
+  format déjà reconnu).
+
+Validé (1ère partie) : avant/après cellule à cellule sur les 7 fichiers réels + LOIRET, les deux
+moteurs séparément. **Aucun changement sur les 7 fichiers de référence**. Sur LOIRET : 200
+cellules changées (100 par moteur) — 120 signalements supprimés (faux positifs : D forcé à tort
+vers 'KG'), 0 nouveau signalement, 36 commentaires reformulés plus précisément. Parmi ceux-ci, 18
+lignes (famille "récipient connu") voyaient en plus leur Unité de commande renommée de 'C' vers
+'POT' — corrigé dans la 2e partie ci-dessous, suite au retour de l'utilisatrice.
+
+**Suite (même jour)** — retour de l'utilisatrice : "o único problema é que agora você está
+dizendo que deveria ser pots na unite de commande, mas na verdade pot é a piece e ela já está em
+unite de commande, aproveitando isso, já aplique que todos os lugares com múltiplos produtos
+dentro, e que não tem nome para essa multiplicação, se estiver c ou carton em unite de commande
+você pode deixar como esta, e porque na linha 385 ainda tem o problema da quantidade?"
+
+Deux corrections supplémentaires :
+
+1. **Renommage de l'Unité de commande vers le mot de la PIÈCE** (ex: 'POT') **alors qu'aucun nom
+   n'existe pour le REGROUPEMENT lui-même** (ex: '6x4pots' : 'pot' est la pièce individuelle, pas
+   le nom du carton qui en contient 24) : la branche qui renomme L vers `mot_piece` (dans
+   `piece_carton_candidats`, partagée avec d'autres formats déjà validés, ex: 'CARTON 14 SACHETS
+   DE 350 GR') ne vérifiait pas si l'Unité de commande ACTUELLE était déjà une abréviation
+   reconnue d'un AUTRE récipient de groupage valable (ex: 'C' pour 'carton'). Corrigé : la
+   simple uniformisation d'abréviation du MÊME récipient (ex: 'CT' → 'CARTON', déjà silencieuse)
+   reste inchangée — seul un changement vers un récipient VRAIMENT différent (ex: 'C'/'CARTON'
+   → 'POT') est maintenant bloqué, même garde-fou que pour "LOT DE N" (règle n°99).
+2. **Ligne 385 toujours signalée malgré un ratio exact (48.0)** : le garde-fou de vraisemblance
+   comparant le poids collé trouvé dans la Désignation fournisseur ('100GX4') au poids déjà
+   connu (E = 0,09 kg) était trop strict (tolérance 3 %/10g, alors que l'écart réel ici est
+   justement de 10g pile — raté par imprécision de virgule flottante en plus). Assoupli à 20 %
+   (ce garde-fou n'est qu'une vraisemblance, la confirmation déterminante reste le ratio testé
+   juste après) : deux Désignations peuvent légitimement arrondir le poids d'une pièce
+   différemment (90g contre 100g annoncés pour le même flan).
+
+Validé (2e partie) : avant/après cellule à cellule sur les 7 fichiers réels + LOIRET, les deux
+moteurs séparément. **Aucun changement sur les 7 fichiers de référence** (la simple
+uniformisation d'abréviation déjà silencieuse, ex: ligne-type "ct x N pc X g" avec Unité de
+commande 'C'→'CARTON', continue de fonctionner normalement — vérifié explicitement, c'est ce qui
+avait régressé dans une 1ère version de ce correctif). Sur LOIRET : 38 cellules changées — les 18
+lignes "récipient connu" gardent leur Unité de commande d'origine ('C') sans renommage vers
+'POT' ; ligne 385 devient silencieuse. Les 3 suites de non-régression passent. Docker
+reconstruit, HTTP 200 vérifié.
+
+**Suite (même jour)** — retour de l'utilisatrice : "você não tirou as marcações de C quando tem
+axb pieces, axb pots, axb lots. igual eu pedi, não?" Les 18 lignes "récipient connu" gardaient
+bien leur 'C' intact (corrigé ci-dessus), mais une AUTRE vérification, indépendante, continuait
+de les signaler séparément : "Unité de commande ('C') ressemble à une faute de frappe de 'L'" —
+`verifie_unite_commande_etendue` compare le code 'C' (normalisé 'c') aux unités de base connues
+('kg', 'l'...) à 1 lettre d'écart près, et 'c'/'l' ne diffèrent que d'une lettre, sans jamais
+consulter la table des abréviations de récipients déjà reconnues (`ABREVIATIONS_CONTENANT_
+RECONNUES`, où 'c' → 'carton').
+
+Corrigé en posant le sentinel `ratio_pc_deja_confirme` (même mécanisme que la règle n°96) à
+l'endroit précis où le renommage vers `mot_piece` est sciemment évité (ci-dessus, 2e partie) :
+le ratio a déjà confirmé que ce regroupement entier (candidat_ok == total_pieces) est bien ce
+qui est vendu, donc la passe finale de vérification n'a plus besoin de re-comparer l'Unité de
+commande à autre chose. **Volontairement limité à ce cas précis** (pas un sentinel général pour
+toute la fonction `piece_carton_candidats`) : une 1ère version, posant le sentinel sur le retour
+final de la fonction entière, silençait aussi la ligne 55/56 du fichier de référence MDC_IMPORT_
+MARCHE (catalogue n°99 : Unité de commande 'BQT' ne correspondant pas à 'pot' mentionné dans la
+Désignation — un désaccord réel, indépendant du nombre de pièces, volontairement gardé visible)
+— régression trouvée en validant, corrigée en ciblant le sentinel sur la seule branche concernée.
+
+Validé (3e partie) : avant/après cellule à cellule sur les 7 fichiers réels + LOIRET, les deux
+moteurs séparément. **Aucun changement sur les 7 fichiers de référence** (ligne 55/56 de MDC_
+IMPORT_MARCHE toujours signalée, comme voulu). Sur LOIRET : 18 cellules changées — les 18
+lignes "récipient connu" n'affichent plus aucun signalement sur l'Unité de commande. Les 3
+suites de non-régression passent. Docker reconstruit, HTTP 200 vérifié.

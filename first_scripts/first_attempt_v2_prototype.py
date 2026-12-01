@@ -507,50 +507,90 @@ def traite_ligne(unite_ref, poids_ref, designation, conditionnement, unite_cmd, 
             # l'emporte sur la simple uniformisation kg/L.
             recipient = recipient_conditionnement(conditionnement)
             if recipient and abs(ratio - 1) <= TOLERANCE_RATIO:
-                if unite_ref != base_vraie:
-                    r.nouveau_d = base_vraie
-                r.nouveau_l = recipient
-                r.couleur_d = COULEUR_UNITE_TRANSFORMEE
-                r.couleur_l = COULEUR_UNITE_TRANSFORMEE
-                r.commentaire_d = (
+                # Ne colore/commente QUE le côté qui change réellement — l'un des deux peut
+                # déjà être correct (ex: Unité de référence déjà 'KG', seule l'Unité de
+                # commande, en 'L', était incompatible) : le signaler comme "uniformisé" quand
+                # il ne l'a pas été laisserait croire à tort qu'il a changé. Demandé le
+                # 2026-12-01 (catalogue n°99 suite).
+                d_change = unite_ref != base_vraie
+                l_change = normalise_texte(unite_cmd) != normalise_texte(recipient)
+                texte = (
                     f"Incohérence corrigée : unité de référence ('{unite_ref}') et unité de "
                     f"commande ('{unite_cmd}') étaient physiquement incompatibles (kg vs L). "
                     f"Le conditionnement ('{conditionnement}') nomme un récipient et le prix de "
                     f"commande correspond déjà au prix de référence — comparaison par récipient, "
                     f"pas au {base_vraie.lower()}. Prix inchangés.")
-                r.commentaire_l = r.commentaire_d
+                if d_change:
+                    r.nouveau_d = base_vraie
+                    r.couleur_d = COULEUR_UNITE_TRANSFORMEE
+                    r.commentaire_d = texte
+                if l_change:
+                    r.nouveau_l = recipient
+                    r.couleur_l = COULEUR_UNITE_TRANSFORMEE
+                    r.commentaire_l = texte
                 return r
 
             if abs(ratio - 1) <= TOLERANCE_RATIO or abs(ratio - qte_cond) <= TOLERANCE_RATIO * qte_cond:
                 base_directe = unite_directe_si_quantite_1(conditionnement)
                 if base_directe and qte_cond > 1 and abs(ratio - qte_cond) <= TOLERANCE_RATIO * qte_cond:
                     # "N x 1kg/1L" : le nombre à côté de l'unité vaut 1 -> l'unité de
-                    # référence reste kg/L, seule l'unité de commande devient LOT DE N.
-                    r.nouveau_d = base_directe
-                    r.nouveau_l = f"LOT DE {int(qte_cond)}"
-                    r.couleur_d = COULEUR_LOT_CONFIRME
-                    r.couleur_l = COULEUR_LOT_CONFIRME
-                    r.commentaire_d = (
+                    # référence reste kg/L, seule l'unité de commande devient LOT DE N. Même
+                    # garde-fou que ci-dessus : ne colore/commente que le côté qui change.
+                    d_change = unite_ref != base_directe
+                    l_change = normalise_texte(unite_cmd) != normalise_texte(f"lot de {int(qte_cond)}")
+                    texte = (
                         f"Incohérence corrigée : unité de référence ('{unite_ref}') et unité "
                         f"de commande ('{unite_cmd}') étaient physiquement incompatibles "
                         f"(kg vs L). Le conditionnement ('{conditionnement}') confirme un lot "
                         f"de {int(qte_cond)} unités de 1{base_directe.lower()} — l'unité de "
                         f"référence reste '{base_directe}', l'unité de commande devient "
                         f"LOT DE {int(qte_cond)}. Prix inchangés.")
-                    r.commentaire_l = r.commentaire_d
+                    if d_change:
+                        r.nouveau_d = base_directe
+                        r.couleur_d = COULEUR_LOT_CONFIRME
+                        r.commentaire_d = texte
+                    if l_change:
+                        r.nouveau_l = f"LOT DE {int(qte_cond)}"
+                        r.couleur_l = COULEUR_LOT_CONFIRME
+                        r.commentaire_l = texte
                     return r
-                if unite_ref != base_vraie:
+                # Même garde-fou : "les deux unités sont uniformisées" n'est vrai QUE si les
+                # deux ont effectivement changé — sinon, seule celle qui a changé est
+                # colorée/commentée, avec un texte qui dit explicitement que l'autre était
+                # déjà correcte (pas la même affirmation fausse recopiée des deux côtés).
+                # Demandé le 2026-12-01 (catalogue n°99 suite, fichier LOIRET lignes
+                # 274/277/278 : Unité de commande déjà 'L', correcte, mais colorée/commentée
+                # comme si elle avait aussi été "uniformisée").
+                d_change = unite_ref != base_vraie
+                l_change = unite_cmd != base_vraie
+                if d_change and l_change:
+                    texte = (
+                        f"Incohérence corrigée : unité de référence ('{unite_ref}') et unité de "
+                        f"commande ('{unite_cmd}') étaient physiquement incompatibles (kg vs L). "
+                        f"Le conditionnement ('{conditionnement}') confirme la vraie base : "
+                        f"'{base_vraie}'. Les deux unités sont uniformisées, prix inchangés.")
                     r.nouveau_d = base_vraie
-                if unite_cmd != base_vraie:
+                    r.couleur_d = COULEUR_UNITE_TRANSFORMEE
+                    r.commentaire_d = texte
                     r.nouveau_l = base_vraie
-                r.couleur_d = COULEUR_UNITE_TRANSFORMEE
-                r.couleur_l = COULEUR_UNITE_TRANSFORMEE
-                r.commentaire_d = (
-                    f"Incohérence corrigée : unité de référence ('{unite_ref}') et unité de "
-                    f"commande ('{unite_cmd}') étaient physiquement incompatibles (kg vs L). "
-                    f"Le conditionnement ('{conditionnement}') confirme la vraie base : "
-                    f"'{base_vraie}'. Les deux unités sont uniformisées, prix inchangés.")
-                r.commentaire_l = r.commentaire_d
+                    r.couleur_l = COULEUR_UNITE_TRANSFORMEE
+                    r.commentaire_l = texte
+                elif d_change:
+                    r.nouveau_d = base_vraie
+                    r.couleur_d = COULEUR_UNITE_TRANSFORMEE
+                    r.commentaire_d = (
+                        f"Unité de référence changée de '{unite_ref}' vers '{base_vraie}' : le "
+                        f"conditionnement ('{conditionnement}') confirme cette base — l'unité "
+                        f"de commande ('{unite_cmd}') était déjà correcte, elle n'est pas "
+                        "modifiée. Prix inchangés.")
+                elif l_change:
+                    r.nouveau_l = base_vraie
+                    r.couleur_l = COULEUR_UNITE_TRANSFORMEE
+                    r.commentaire_l = (
+                        f"Unité de commande changée de '{unite_cmd}' vers '{base_vraie}' : le "
+                        f"conditionnement ('{conditionnement}') confirme cette base — l'unité "
+                        f"de référence ('{unite_ref}') était déjà correcte, elle n'est pas "
+                        "modifiée. Prix inchangés.")
                 return r
 
         r.couleur_l = COULEUR_RATIO_SUSPECT

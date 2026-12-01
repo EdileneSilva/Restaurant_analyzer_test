@@ -76,7 +76,13 @@ TOTAUX = {
     # correspond pas à 'pot', mentionné dans la Désignation de la ligne 55) derrière un
     # renommage forcé en "LOT DE 6" — la ligne 56 (dont la Désignation ne nomme aucun
     # récipient) redevient silencieuse, la ligne 55 signale maintenant ce vrai écart.
-    "MDC_IMPORT_MARCHE - Lots frais 2026 exel.xlsx": (165, 673),
+    # (165, 673) -> (165, 670) le 2026-12-01 — moteur partagé (first_attempt_v2_prototype.py) :
+    # quand l'Unité de référence et l'Unité de commande sont physiquement incompatibles (kg vs
+    # L) mais qu'un des deux côtés était déjà correct, seul le côté qui change réellement est
+    # désormais coloré/commenté — l'ancien code colorait/commentait les DEUX côtés, même celui
+    # qui restait identique (ex: lignes 142/143/145, Unité de référence déjà 'KG', mais
+    # commentée "les deux unités sont uniformisées" comme si elle avait aussi changé).
+    "MDC_IMPORT_MARCHE - Lots frais 2026 exel.xlsx": (165, 670),
 }
 # Règle n°90 (2026-11-30) : "même Unité de référence/commande" accepte aussi deux ÉCRITURES
 # différentes de la catégorie "vente à la pièce" (ex: 'PC'/'PIECE', 'PC'/'PCE', 'PIECE'/'PU') —

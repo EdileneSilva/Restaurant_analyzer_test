@@ -50,7 +50,10 @@ TOTAUX_CELLULES = {
     # 699 -> 696 le 2026-12-01 — voir règle n°99 (même raison que test_non_regression_audit_
     # general.py, TOTAUX : "LOT DE N" ne masque plus un vrai écart Unité de commande/Désignation
     # sur les lignes 55/56, 'BQT' vs 'pot').
-    "MDC_IMPORT_MARCHE - Lots frais 2026 exel.xlsx": 696,
+    # 696 -> 693 le 2026-12-01 — moteur partagé, même raison que test_non_regression_audit_
+    # general.py (TOTAUX) : seul le côté (D ou L) qui change réellement est coloré/commenté
+    # quand les deux étaient physiquement incompatibles.
+    "MDC_IMPORT_MARCHE - Lots frais 2026 exel.xlsx": 693,
 }
 # Règle n°90 (2026-11-30) : voir le commentaire équivalent dans
 # test_non_regression_audit_general.py (TOTAUX) — même changement, même raison, dans le moteur
