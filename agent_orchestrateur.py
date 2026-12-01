@@ -140,6 +140,18 @@ def route_apres_formatage(etat: EtatTraitement) -> str:
 
 
 def noeud_audit(etat: EtatTraitement) -> dict:
+    # DETTE TECHNIQUE (connue, acceptée pour l'instant — revue de code du 2026-11-24) :
+    # outil_audit appelle audit_pipeline.calcule_resultats, qui relance lui-même en interne
+    # tout le pipeline détection + formatage (_pretraite_fichiers) sur un contenu qu'on a DÉJÀ
+    # détecté et formaté juste au-dessus (noeud_detection/noeud_formatage). Le fichier est donc
+    # analysé 3 fois (une par nœud) au lieu d'une seule, et le classeur est rouvert 2 fois en
+    # plus par openpyxl rien que pour l'audit — aucun impact sur le résultat (le contenu déjà
+    # canonique se redétecte comme tel et passe tel quel), juste du temps de calcul perdu.
+    # Pas corrigé maintenant : ce module n'est pas encore branché sur app.py, aucun fichier réel
+    # n'a montré de lenteur, et la correction connue (un paramètre optionnel sur
+    # calcule_resultats pour sauter _pretraite_fichiers) toucherait audit_pipeline.py, partagé
+    # avec app.py — à ne faire que si ce module est réellement branché, ou si un fichier réel
+    # devient visiblement lent.
     try:
         resultat = outil_audit.invoke({
             "nom_fichier": etat["nom_fichier"], "contenu": etat["contenu_formate"],
