@@ -110,6 +110,13 @@ RE_TYPE = re.compile(
     r"([\d,.]+)\s*(kg|kilo|g|gramme|l|litre|ml|cl|mg)\s*$", re.I)
 RE_LIBRE = re.compile(r"([\d,.]+)\s*(kg|kilo|g|gramme|l|litre|ml|cl|mg)\b", re.I)
 
+# Format de boîte de conserve normalisé ('BOITE 5/1', 'BOITE 3/1'...), mais écrit en abrégé
+# directement comme Unité de référence/de commande ('B5/1', 'B3/1'...) plutôt qu'avec le mot
+# complet 'BOITE' — une unité à part entière reconnue par la base (même famille que
+# RE_FORMAT_BOITE dans audit_general.py, qui ne reconnaît que la forme complète dans le
+# Conditionnement). Demandé le 2026-12-01 (catalogue n°105, fichier LOIRET lignes 442-470).
+RE_FORMAT_BOITE_ABREGE = re.compile(r"^b\s*(\d+)\s*/\s*(\d+)$", re.I)
+
 RE_PIECES_DOUBLE = re.compile(
     r"^\s*(sac|seau|brique|barquette|bidon|outre|colis|pot|sachet|carton|poche)\s+de\s+"
     r"(\d+)\s*x\s*(\d+)\s*pi[eè]ces\s*$", re.I)
@@ -486,8 +493,22 @@ def traite_ligne(unite_ref, poids_ref, designation, conditionnement, unite_cmd, 
     ur = normalise_texte(unite_ref)
     uc = normalise_texte(unite_cmd)
 
+    # --- Priorité -1 : format de boîte de conserve déjà écrit en abrégé ('B5/1', 'B3/1'...) ---
+    # Unité à part entière reconnue par la base (voir RE_FORMAT_BOITE_ABREGE ci-dessus) : rien à
+    # convertir ni à signaler, contrairement à une unité réellement "inhabituelle" — sans ce
+    # cas, D tombait dans le garde-fou final de cette fonction ("Unité de référence inhabituelle
+    # — non convertie automatiquement"), alors que ce n'est pas plus inhabituel que 'BOITE 5/1'
+    # écrit en toutes lettres. Demandé le 2026-12-01 (catalogue n°105).
+    if RE_FORMAT_BOITE_ABREGE.match(ur):
+        return r
+
     # --- Priorité 0 : D et L physiquement incompatibles (l'un en kg, l'autre en L) ---
-    if (ur == "kg" and uc in ("l", "litre")) or (ur in ("l", "litre") and uc == "kg"):
+    # 'kilo'/'kilogramme' sont des synonymes de 'kg' (comme 'litre' l'est déjà de 'l') dans
+    # TOUTE cette fonction, pas seulement ici — demandé le 2026-12-01 (catalogue n°106) : avant
+    # ce correctif, ils n'étaient reconnus nulle part et tombaient dans le garde-fou final
+    # ("Unité de référence inhabituelle"), jamais convertis.
+    if (ur in ("kg", "kilo", "kilogramme") and uc in ("l", "litre")) or (
+            ur in ("l", "litre") and uc in ("kg", "kilo", "kilogramme")):
         qte_cond, base_cond, fiable_cond = extraire_quantite(conditionnement)
         if not fiable_cond:
             valeur_cond, base_cond2 = extrai_numero_conditionnement(conditionnement)
@@ -659,8 +680,8 @@ def traite_ligne(unite_ref, poids_ref, designation, conditionnement, unite_cmd, 
     # --- Priorité B : unité déjà KG/L, ou convertible via E ---
     designation_approximative = bool(APPROXIMATIF.search(str(designation or "")))
 
-    if ur == "kg" or ur in ("l", "litre"):
-        base_actuelle = "KG" if ur == "kg" else "L"
+    if ur in ("kg", "kilo", "kilogramme") or ur in ("l", "litre"):
+        base_actuelle = "KG" if ur in ("kg", "kilo", "kilogramme") else "L"
         if unite_ref != base_actuelle:
             r.nouveau_d = base_actuelle  # normalisation de casse seule
 
@@ -716,7 +737,7 @@ def traite_ligne(unite_ref, poids_ref, designation, conditionnement, unite_cmd, 
             ratio_actuel = prix_cmd / prix_ref
 
             if abs(ratio_actuel - 1) <= TOLERANCE_RATIO:
-                if normalise_texte(unite_cmd) not in ("kg", "l", "litre"):
+                if normalise_texte(unite_cmd) not in ("kg", "kilo", "kilogramme", "l", "litre"):
                     r.nouveau_l = base_actuelle
                     r.couleur_l = COULEUR_UNITE_TRANSFORMEE
                     r.commentaire_l = (
@@ -824,7 +845,7 @@ def traite_ligne(unite_ref, poids_ref, designation, conditionnement, unite_cmd, 
                 # 2026-11-30 (catalogue n°95, ex. fichier LOIRET ligne 230 : D='PC' 0,47€,
                 # L='KG' 4,68€, poids retenu 0,1 kg — 0,47 ÷ 0,1 = 4,7€/kg, déjà cohérent avec
                 # 4,68€ à 0,4% près).
-                if (uc in ("kg", "l", "litre") and prix_cmd
+                if (uc in ("kg", "kilo", "kilogramme", "l", "litre") and prix_cmd
                         and abs(prix_cmd - nouveau_k) <= TOLERANCE_RATIO * nouveau_k):
                     return r
                 # Ratio entier "propre" (ex: 12.0, pas 12.3) alors que D est déjà à la pièce :
@@ -993,6 +1014,14 @@ def traite_ligne(unite_ref, poids_ref, designation, conditionnement, unite_cmd, 
 CATEGORIES_COMMANDE = {
     "kg": "kg", "pu": "pc", "pot": "pc", "l": "l", "piece": "pc", "pièce": "pc",
     "bqt": "barquette", "sac": "sac", "bt.": "bouteille", "bt": "bouteille",
+    # 'c' (abréviation très fréquente de 'carton') n'était reconnue nulle part ici : restait
+    # littéralement 'c' après normalise_texte, ce qui la faisait tomber dans le test de faute de
+    # frappe de verifie_unite_commande_etendue (juste après, voir ce fichier) — 'c' et 'l' ne
+    # diffèrent que d'une lettre, donc TOUTE ligne avec Unité de commande 'C' non protégée par
+    # ailleurs (ratio_pc_deja_confirme) était signalée à tort "ressemble à une faute de frappe
+    # de 'L'", y compris quand le Conditionnement décrit clairement plusieurs articles ("12x1lot",
+    # "6x4pieces"...) — demandé le 2026-12-01 (catalogue n°103, 52 lignes du fichier LOIRET).
+    "c": "carton",
 }
 
 

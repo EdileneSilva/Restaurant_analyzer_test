@@ -976,29 +976,50 @@ def corrige_faute_frappe_contenant(conditionnement):
 
 RE_FORMAT_BOITE = re.compile(r"\bboi?tes?\s*(\d+)\s*/\s*(\d+)\b", re.I)
 
+# Forme abrégée du même format, écrite directement comme Unité de référence/de commande
+# ('B5/1', 'B3/1'...) plutôt qu'avec le mot complet 'BOITE' — voir RE_FORMAT_BOITE_ABREGE dans
+# first_scripts/first_attempt_v2_prototype.py (copie, même raison que les autres doublons de
+# motifs dans ce fichier : les deux moteurs ne peuvent jamais être importés ensemble).
+RE_FORMAT_BOITE_ABREGE = re.compile(r"^b\s*(\d+)\s*/\s*(\d+)$", re.I)
+
+# "Boîte A<N>" (ex: 'boîte A10') : codification historique de conserverie, équivalente à un
+# format 'N/M' normalisé — seule l'équivalence confirmée avec l'utilisatrice le 2026-12-01 est
+# incluse (catalogue n°105, fichier LOIRET lignes 443/444 : Conditionnement 'boîte A10', Unité
+# de référence/de commande déjà 'B3/1' des deux côtés). À compléter si d'autres codes 'A<N>'
+# sont confirmés plus tard — ne pas deviner les autres correspondances.
+RE_FORMAT_BOITE_A = re.compile(r"\bboi?tes?\s*a\s*(\d+)\b", re.I)
+EQUIVALENCES_BOITE_A = {"10": "3/1"}
+
+
+def _format_boite_depuis_texte(texte):
+    """Cherche un format de boîte normalisé ('N/M') dans un texte libre — soit écrit tel quel
+    ('boîte 5/1'), soit via un code 'A<N>' équivalent connu ('boîte A10' -> '3/1'). Renvoie la
+    chaîne 'N/M' ou None."""
+    texte_norm = motor.normalise_texte(texte)
+    m = RE_FORMAT_BOITE.search(texte_norm)
+    if m:
+        return f"{m.group(1)}/{m.group(2)}"
+    m_a = RE_FORMAT_BOITE_A.search(texte_norm)
+    if m_a:
+        return EQUIVALENCES_BOITE_A.get(m_a.group(1))
+    return None
+
 
 def reconsidere_format_boite(resultat, conditionnement, unite_cmd):
     """Les formats de boîte de conserve normalisés ('BOITE 5/1', 'BOITE 3/1', 'BOITE 4/4'...)
     sont des unités à part entière reconnues par la base (feuille 'Unités' du fichier de
     référence métier), distinctes d'une 'BOITE' générique. Quand le conditionnement précise ce
-    format mais que l'unité de commande (actuelle, ou déjà proposée par les règles
-    précédentes) ne retient que 'BOITE' nue, on récupère le format."""
+    format (ou un code 'A<N>' équivalent, ex: 'boîte A10' = '3/1') mais que l'unité de commande
+    (actuelle, ou déjà proposée par les règles précédentes) ne retient que 'BOITE' nue, on
+    récupère le format."""
     if not conditionnement:
         return
-    # Recherche sur le texte normalisé (accents retirés), pas sur le texte brut : 'boîte'
-    # (accentué, la graphie la plus courante dans les fichiers réels — ex: Base IANOR AGAPE 16
-    # Epicerie, lignes 3 à 218) ne correspond à aucun des deux côtés de RE_FORMAT_BOITE (ni
-    # 'boi?te', qui ne reconnaît que des variantes SANS accent), donc ne matchait jamais, et le
-    # format 'N/M' n'était jamais récupéré. Marche aussi bien pour 'boite' (déjà sans accent),
-    # donc couvre les deux graphies sans dupliquer le motif. Trouvé par l'utilisateur le
-    # 2026-11-10.
-    m = RE_FORMAT_BOITE.search(motor.normalise_texte(conditionnement))
-    if not m:
+    format_boite = _format_boite_depuis_texte(conditionnement)
+    if not format_boite:
         return
     valeur_actuelle = resultat.nouveau_l if resultat.nouveau_l is not None else unite_cmd
     if not valeur_actuelle or motor.normalise_texte(valeur_actuelle) != "boite":
         return  # déjà précisé, ou pas une 'BOITE' du tout : rien à faire
-    format_boite = f"{m.group(1)}/{m.group(2)}"
     resultat.nouveau_l = f"BOITE {format_boite}"
     resultat.couleur_l = motor.COULEUR_UNITE_TRANSFORMEE
     resultat.commentaire_l = (
@@ -1276,11 +1297,46 @@ def traite_ligne_etendue(unite_ref, poids_ref, designation, conditionnement, uni
         # la personne a délibérément choisi de vendre dans cette unité, et l'égalité des prix
         # confirme qu'aucune conversion n'est nécessaire — accepté tel quel, sans regarder le
         # Conditionnement, quoi qu'il suggère. Demandé explicitement le 2026-11-30 ("aceite
-        # todos os casos que isso aconteça não importa a unidade inserida"). Annule UNIQUEMENT
-        # ce qui concerne l'Unité de commande (L) et les prix (K/M) : la colonne E (poids à
-        # l'unité de référence, via reconsidere_poids_piece_existant ci-dessus) et l'Unité de
-        # référence (D) restent traitées normalement — ce sont des questions indépendantes de
-        # la décision "cette unité/ce prix sont acceptés tels quels".
+        # todos os casos que isso aconteça não importa a unidade inserida"). La colonne E (poids
+        # à l'unité de référence, via reconsidere_poids_piece_existant ci-dessus) reste traitée
+        # normalement — question indépendante de la décision "cette unité/ce prix sont acceptés
+        # tels quels".
+        #
+        # Étendu à l'Unité de référence (D) elle-même le 2026-12-01 (catalogue n°104, fichier
+        # LOIRET lignes 624/625/629-662 : D='Colis'/'BOITE', L identique, K=M — forcé vers 'KG'
+        # quand même, ce qui n'a pas de sens puisque la personne a déjà choisi cette unité des
+        # deux côtés) : une 1ère version de cette règle (2026-11-30) ne protégeait que L/K/M,
+        # laissant D subir sa propre conversion forcée comme si de rien n'était.
+        #
+        # `ratio_pc_deja_confirme` posé ici empêche aussi la vérification finale et
+        # indépendante de l'Unité de commande (verifie_unite_commande_etendue, dans
+        # audite_fournisseur) de revenir sur cette décision après coup : cette remise à None
+        # seule ne suffisait pas, cette vérification ne connaît que le texte du Conditionnement/
+        # de la Désignation, pas la décision déjà prise ici — elle renommait quand même L vers
+        # le mot de récipient trouvé dans le Conditionnement (lignes 673-677 : 'BOITE' -> aucune
+        # question au-delà de 'bouteille' trouvée dans '1x1seau'... ; lignes 755-759 : 'BTL' ->
+        # 'CARTON' d'après 'Colis de 12 bouteilles', alors que le ratio = 1 confirme déjà que
+        # c'est vendu à la bouteille, pas au colis de 12).
+        #
+        # D n'est réinitialisé que si une couleur avait été posée (un VRAI changement signalé,
+        # ex: conversion forcée vers KG) : une normalisation purement orthographique sans
+        # couleur (ex: 'PIECE'/'pièce'/'UNITE' -> 'PC', même catégorie, voir motor.
+        # categorie_commande) n'est pas concernée par cette décision et doit continuer à
+        # s'appliquer — sans cette distinction, une 1ère version annulait AUSSI cette
+        # normalisation silencieuse, régression trouvée en validant sur Base article
+        # groupement 3 (lignes 67-70/74) et MDC_IMPORT_MARCHE (lignes 235-243).
+        #
+        # Exclut aussi `resultat.nouveau_d == "PC"` : c'est la signature d'une règle DIFFÉRENTE
+        # et toujours valable (plus haut dans cette fonction) — l'Unité de référence écrite
+        # comme un mot de récipient libre ('SEAU', 'SAC', 'BOCAL'...) n'est de toute façon
+        # JAMAIS une valeur BPU acceptée, qu'elle soit ou non identique à l'Unité de commande ;
+        # elle doit devenir 'PC' même dans ce cas. Sans cette exclusion, une 1ère version de ce
+        # correctif laissait aussi D à 'SEAU'/'SAC'/'BOCAL'... (régression trouvée en validant
+        # sur le fichier LOIRET, ex. lignes 439/522/542/562/602/665/705/725/765/785/805/845).
+        if resultat.couleur_d is not None and resultat.nouveau_d != "PC":
+            resultat.nouveau_d = None
+            resultat.couleur_d = None
+            resultat.commentaire_d = None
         resultat.nouveau_l = None
         resultat.couleur_l = None
         resultat.commentaire_l = None
@@ -1290,6 +1346,7 @@ def traite_ligne_etendue(unite_ref, poids_ref, designation, conditionnement, uni
         resultat.couleur_m = None
         resultat.commentaire_m = None
         resultat.flag_conditionnement = None
+        resultat.ratio_pc_deja_confirme = True
 
     # Garde-fou : une couleur posée sans commentaire (oubli dans motor.traite_ligne, ex: la
     # conversion PC -> KG par poids de référence ne renseigne que commentaire_k) rendrait la
@@ -1630,6 +1687,27 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
                 f"Unité de commande précisée en 'LOT DE {total_pieces}' : le ratio Prix "
                 f"commande ÷ Prix référence ({prix_cmd} ÷ {prix_ref} = {round(ratio, 3)}) "
                 f"correspond au conditionnement ('{conditionnement}'), sans récipient nommé.")
+        elif (candidat_ok is not None and candidat_ok == total_pieces
+                and mot_piece in (None, "lot")
+                and motor.normalise_texte(unite_cmd) in ("c", "ct", "carton")):
+            # Même cas que ci-dessus (aucun récipient PHYSIQUE nommé, ratio confirmant le total)
+            # mais l'Unité de commande est déjà 'C'/'CT'/'CARTON' : rien à changer (un carton
+            # générique de plusieurs articles reste une façon valide de le dire). Encore
+            # fallait-il empêcher la vérification finale indépendante
+            # (verifie_unite_commande_etendue, dans audite_fournisseur) de revenir dessus : elle
+            # ne connaît que le texte brut du Conditionnement/de la Désignation, pas cette
+            # confirmation par le ratio, et signalait À TORT (ex: '6x1piece' ne contient pas
+            # littéralement le mot 'carton') — demandé le 2026-12-01 (catalogue n°103, fichier
+            # LOIRET lignes 273/332/344/356/367/369/396).
+            #
+            # Limité à 'C'/'CT'/'CARTON' (pas à toute abréviation reconnue en général, ex:
+            # 'BQT') : 'carton' est un groupage générique de plusieurs articles, toujours
+            # accepté par l'utilisatrice dans ce cas précis — une abréviation plus PRÉCISE
+            # ('BQT' pour barquette) peut légitimement entrer en conflit avec un autre mot
+            # trouvé dans la Désignation (catalogue n°99, MDC_IMPORT_MARCHE lignes 55/56 : 'BQT'
+            # vs 'pot' mentionné dans la Désignation), ce qui doit rester visible — élargir
+            # cette protection à toute abréviation reconnue silencerait aussi ce cas-là.
+            r.ratio_pc_deja_confirme = True
         elif (mot_piece and mot_piece not in ("lot", "piece", "pièce") and not mot_ext_imbrique):
             # Récipient nommé dans le conditionnement ('COLIS DE 15 PIECES' -> 'colis') : on le
             # reprend dans l'unité de commande, QUE LE RATIO confirme ou non le nombre de
@@ -3117,10 +3195,14 @@ def verifie_unite_commande_etendue(unite_cmd, conditionnement, designation):
 
     conditionnement = nettoie_conditionnement(conditionnement)
     cat = motor.categorie_commande(unite_cmd)
-    if RE_FORMAT_BOITE.fullmatch(cat):
-        # 'BOITE 5/1', 'BOITE 3/1'... : format de boîte normalisé (voir
-        # reconsidere_format_boite) — reste une 'boite' pour la comparaison ci-dessous avec
-        # le mot trouvé dans le conditionnement/la désignation.
+    if RE_FORMAT_BOITE.fullmatch(cat) or RE_FORMAT_BOITE_ABREGE.fullmatch(cat):
+        # 'BOITE 5/1', 'BOITE 3/1'... (ou sa forme abrégée 'B5/1', 'B3/1'...) : format de boîte
+        # normalisé (voir reconsidere_format_boite) — reste une 'boite' pour la comparaison
+        # ci-dessous avec le mot trouvé dans le conditionnement/la désignation. Sans la forme
+        # abrégée (ajoutée le 2026-12-01, catalogue n°105), 'B5/1' ne correspondait à aucune
+        # catégorie connue et était rejeté comme ne correspondant pas au contenant décrit dans
+        # le conditionnement, qui écrit lui le mot complet ('boîte 5/1') — l'unité de commande
+        # était alors renommée à tort vers 'BOITE' générique, perdant le format précis.
         cat = "boite"
     cond = motor.normalise_texte(conditionnement)
     desig = motor.normalise_texte(designation)
@@ -4352,6 +4434,7 @@ def signale_copies_possibles_fournisseur(ws, ws_valeurs, ligne_debut, fournisseu
     ambiguïté. Les exclure ici évite de suggérer une 'comparaison' entre deux lignes dont on
     sait déjà avec certitude qu'elles sont identiques."""
     groupes = {}
+    groupes_ref_seule = {}
     for ligne in range(ligne_debut, ws_valeurs.max_row + 1):
         if ligne in lignes_a_exclure:
             continue
@@ -4359,8 +4442,11 @@ def signale_copies_possibles_fournisseur(ws, ws_valeurs, ligne_debut, fournisseu
         k = ws_valeurs.cell(row=ligne, column=fournisseur["prix_ref"]).value
         if ref and k:
             groupes.setdefault((ref, k), []).append(ligne)
+        if ref:
+            groupes_ref_seule.setdefault(ref, []).append((ligne, k))
 
     total = 0
+    lignes_deja_marquees = set()
     for (ref, k), lignes in groupes.items():
         if len(lignes) < 2:
             continue
@@ -4371,6 +4457,36 @@ def signale_copies_possibles_fournisseur(ws, ws_valeurs, ligne_debut, fournisseu
                    f"Copie possible : même Référence produit ({ref}) et même prix de "
                    f"référence ({k}) que la ligne {' et '.join(autres)}. À comparer — peut "
                    "être une simple variante/faute de frappe de désignation.")
+            total += 1
+            lignes_deja_marquees.add(ligne)
+
+    # Même Référence produit répétée, mais avec un prix de référence DIFFÉRENT — demandé le
+    # 2026-12-01. Jusqu'ici, ce n'était signalé QUE quand référence ET prix étaient identiques
+    # ensemble (ci-dessus) : une référence dupliquée avec un prix différent passait inaperçue,
+    # alors que c'est potentiellement plus préoccupant (confusion de code produit entre deux
+    # articles distincts, ou prix mis à jour sur une seule des lignes). COULEUR_A_VERIFIER (pas
+    # COULEUR_RATIO_SUSPECT) : ambigu, pas forcément une erreur — un même code peut légitimement
+    # réapparaître avec un prix différent dans certains contextes métier, à vérifier soi-même.
+    # Exclut les lignes déjà marquées ci-dessus (même référence ET même prix qu'une autre
+    # ligne) : cette ligne a déjà son signalement, pas la peine d'en ajouter un second qui ne
+    # ferait que répéter la même référence avec un angle différent.
+    for ref, occurrences in groupes_ref_seule.items():
+        prix_distincts = {k for _, k in occurrences if k is not None}
+        if len(prix_distincts) < 2:
+            continue
+        for ligne, k in occurrences:
+            if ligne in lignes_deja_marquees or k is None:
+                continue
+            autres = [(l, kk) for l, kk in occurrences if l != ligne and kk != k]
+            if not autres:
+                continue
+            autres_txt = ", ".join(f"ligne {l} ({kk})" for l, kk in autres)
+            marque(ws.cell(row=ligne, column=fournisseur["ref"]), motor.COULEUR_A_VERIFIER,
+                   fournisseur["nom"],
+                   f"Même Référence produit ({ref}) qu'une autre ligne ({autres_txt}), mais "
+                   f"avec un prix de référence différent ici ({k}) — vérifier s'il s'agit "
+                   "d'une confusion de code produit entre deux articles distincts, ou d'un "
+                   "prix pas mis à jour.")
             total += 1
     return total
 

@@ -185,6 +185,11 @@ d'audit, comme les autres fichiers qui importent `audit_general` (règle 3 / n°
   (e.g. `TOTAUX` in `test_non_regression_pretraitement.py`), not in the catalogue — check those
   directly rather than hunting through catalogue history for "the latest number".
 - `format_cible.md` — canonical format schema, column by column.
+- `regles_par_colonne.md` — cross-cutting summary of what each canonical column currently does
+  in the audit engines (what gets auto-filled, flagged, left alone), organized by column rather
+  than chronologically. Read this before changing an existing audit rule, to know what it
+  actually does today — `catalogue_erreurs.md` has the chronological "why", this has the
+  current "what". Keep it in sync when a rule described here changes.
 - `mapping_colonnes_a_formater.md` — column mapping decisions per supplier format in
   `a_formater/`.
 - `detection_format_causes.md` — US-06 status vocabulary (`deja_au_format`/`incomplet`/

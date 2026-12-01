@@ -108,6 +108,11 @@ confirmés dans `pret_pour_audit/`), gravité pressentie, et si une règle exist
 - 100. Moteur partagé : Unité de référence et Unité de commande physiquement incompatibles (kg vs L) — le côté déjà correct était coloré/commenté comme "uniformisé" même quand il n'avait pas changé
 - 101. Deux formats "NxN2<mot>" supplémentaires jamais reconnus : récipient CONNU avec Unité de référence déjà 'PC' (ratio = N1×N2) ; "lot" dont la taille n'est écrite que dans la Désignation fournisseur
 - 102. Ratio non confirmé par aucun format reconnu : message prudent avec suggestion plutôt que forcer la conversion vers KG ; Unité de commande déjà kg/L reconnue, seul le nom du récipient manquait ; conditionnement "NlotsxMpièces" collé jamais reconnu ; ratio confirmant un SOUS-groupe restait invisible quand l'Unité de référence était déjà 'PC'
+- 103. `categorie_commande` ne reconnaissait pas 'C'/'CARTON' comme un contenant connu : Unité de commande 'C' signalée à tort comme faute de frappe de 'L' dès que le Conditionnement décrit clairement plusieurs articles
+- 104. Règle "même unité + même prix = accepté tel quel" (n°85/90/91) ne protégeait que l'Unité de commande et les prix, jamais l'Unité de référence elle-même, et ne bloquait pas la vérification finale indépendante
+- 105. Format de boîte de conserve abrégé ('B5/1', 'B3/1'...) jamais reconnu comme équivalent à 'BOITE N/M' ; code historique 'boîte A10' jamais mappé à son format normalisé '3/1'
+- 106. 'kilo'/'kilogramme' jamais reconnus comme synonymes de 'KG' par le moteur partagé (contrairement à 'litre'/L) — tombaient dans le garde-fou générique "Unité de référence inhabituelle"
+- 107. Référence produit répétée avec un Prix de référence DIFFÉRENT : jamais signalé (seul le cas "référence ET prix identiques" l'était)
 
 **En ajoutant une règle n°82+ : ajouter aussi une ligne ici**, dans l'ordre numérique, sinon
 l'index devient faux et inutile.
@@ -3094,3 +3099,200 @@ référence** (groupement 1, ligne 564 — signalement préexistant rendu visibl
 TOTAUX mis à jour (173, 799) → (174, 800) / 756 → 757) ; sur LOIRET, 58 cellules changées
 (complet + commentaires), conformes aux 4 cas (a-d) décrits ci-dessus. Les 3 suites de
 non-régression passent. Docker reconstruit, HTTP 200 vérifié.
+
+### 103. `categorie_commande` ne reconnaissait pas 'C'/'CARTON' comme un contenant connu : Unité de commande 'C' signalée à tort comme faute de frappe de 'L' dès que le Conditionnement décrit clairement plusieurs articles
+
+Demandé le 2026-12-01, fichier LOIRET : "voce ainda nao tirou as mensagens para quando a unite
+de commmande é C quando tem os casos que sao varias unidades dentro... tire o alarme para
+quando a multiplicacao bate com o total dos numeros do conditionnement e claramente tem varias
+itens dentro."
+
+Cause racine : `CATEGORIES_COMMANDE` (moteur partagé, `first_scripts/first_attempt_v2_
+prototype.py`) ne contenait aucune entrée pour 'c' — `categorie_commande('C')` renvoyait donc
+littéralement 'c'. Dans `verifie_unite_commande_etendue`, le test de faute de frappe
+(`_distance_un(cat, base)` contre 'kg'/'l'/'litre'...) s'exécute AVANT toute comparaison avec le
+texte du Conditionnement — 'c' et 'l' ne différant que d'une lettre, TOUTE ligne avec Unité de
+commande 'C' non protégée par ailleurs (`ratio_pc_deja_confirme`) était signalée "ressemble à
+une faute de frappe de 'L'", y compris quand le Conditionnement décrit clairement plusieurs
+articles ('12x1lot', '6x4pieces'...). 52 lignes (et plus, voir ci-dessous) du fichier LOIRET
+concernées.
+
+Corrigé en ajoutant `"c": "carton"` à `CATEGORIES_COMMANDE` — `cat` devient alors 'carton',
+passe le test de faute de frappe (trop différent de kg/L) et rejoint la comparaison normale avec
+les mots du Conditionnement/de la Désignation.
+
+**Effet de bord trouvé en validant** : un Conditionnement contenant littéralement le mot
+'carton' (ex: ligne 108, "Carton de 6 x 1 pièce") faisait auparavant échouer le test de faute de
+frappe (ok=False), ce qui déclenchait — comme sous-produit, pas intentionnellement — l'
+uniformisation silencieuse existante 'C' -> 'CARTON' dans `audite_fournisseur`. Une fois `cat`
+reconnu comme 'carton' dès le départ, la comparaison renvoie directement "cohérent" (ok=True) et
+cette uniformisation n'était plus jamais atteinte, laissant la cellule à 'C' au lieu de
+'CARTON'. Corrigé en sortant ce test d'uniformisation du `if not ok:` (il ne dépendait déjà que
+du Conditionnement, pas du résultat de `verifie_unite_commande_etendue`) — testé AVANT l'appel à
+cette fonction dans `audit_general.py` (pas nécessaire dans `audit_general_commentaires.py`, qui
+n'écrit déjà jamais cette valeur silencieusement, seulement en commentaire).
+
+**2e effet de bord, trouvé en validant contre MDC_IMPORT_MARCHE (régression potentielle)** :
+quand le Conditionnement ne nomme AUCUN récipient physique (ex: '6x1piece', '1x12pièces') et que
+le ratio confirme exactement le nombre total de pièces, la règle existante (catalogue n°99)
+laisse déjà l'Unité de commande 'C' intacte (elle est déjà une abréviation reconnue d'un
+groupage valide) — mais sans jamais poser `ratio_pc_deja_confirme`, donc la vérification finale
+indépendante (`verifie_unite_commande_etendue`) revenait quand même dessus et la signalait (avec
+le nouveau message plus juste, mais toujours un signalement en trop). Ajouté un `elif` posant ce
+sentinel, **limité à 'C'/'CT'/'CARTON' explicitement** (pas à toute abréviation reconnue en
+général) : un carton générique de plusieurs articles est toujours accepté dans ce cas précis,
+mais une abréviation plus précise ('BQT' pour barquette) peut légitimement entrer en conflit
+avec un autre mot trouvé dans la Désignation — exactement le cas déjà validé du fichier
+MDC_IMPORT_MARCHE lignes 55/56 ('BQT' vs 'pot' mentionné dans la Désignation, catalogue n°99),
+qui doit rester signalé. Une version limitée à "toute abréviation reconnue" silençait aussi ces
+deux lignes — régression trouvée et corrigée en validant avant commit.
+
+Validé : avant/après cellule à cellule sur les 7 fichiers réels + LOIRET, les deux moteurs
+séparément. **Aucun changement sur les 7 fichiers de référence** (MDC_IMPORT_MARCHE lignes 55/56
+toujours signalées, confirmé par appel direct). Sur LOIRET : le faux signalement "faute de
+frappe de L" disparaît pour les lignes où le Conditionnement décrit clairement plusieurs
+articles ; parmi les lignes où un signalement subsiste (Conditionnement décrivant un
+SOUS-groupe seulement, ou prix manquant), le message devient plus juste ("ne correspond pas au
+type de contenant décrit...") au lieu de la fausse accusation de faute de frappe. Les 3 suites
+de non-régression passent. Docker reconstruit, HTTP 200 vérifié.
+
+### 104. Règle "même unité + même prix = accepté tel quel" (n°85/90/91) ne protégeait que l'Unité de commande et les prix, jamais l'Unité de référence elle-même, et ne bloquait pas la vérification finale indépendante
+
+Demandé le 2026-12-01, fichier LOIRET : "Porque na 624,625 e nas linhas a partir de 629-662 que
+fala que o preço deveria ser quilo, se as duas unidades sao iguais e os preços iguais, porque
+voce diz que deveria ser quilo? nao faz sentido." + "linhas 673-677 dica pedindo para mudar para
+L sem ter nenhuma razao" + "linhas 755-759 fala que tem que ser colis mas nao esta segundi a
+regra que se o ratio é um e as unidades sao iguais nao deveria aparecer esse problema."
+
+La règle `memes_unites` (`audit_general.py`/`audit_general_commentaires.py`, dans
+`traite_ligne_etendue`), ajoutée le 2026-11-30 pour accepter "n'importe quelle unité, si les
+deux côtés (D et L) sont identiques ET les deux prix (K et M) sont identiques", ne réinitialisait
+QUE L/K/M quand elle se déclenchait — l'Unité de référence (D), elle, continuait sa propre
+conversion forcée (vers KG/L, ou vers 'PC' si ce n'est pas une valeur BPU valide) comme si rien
+n'avait été décidé. Exemples réels : lignes 624/625/629-662 (D='Colis'/'BOITE', L identique,
+K=M, forcé vers 'KG' quand même) ; lignes 673-677 (idem, forcé vers 'L').
+
+En plus, cette règle ne posait jamais `ratio_pc_deja_confirme` : la vérification finale
+indépendante de l'Unité de commande (`verifie_unite_commande_etendue`), qui ne connaît que le
+texte du Conditionnement/de la Désignation, pas cette décision déjà prise, revenait dessus et
+renommait quand même L vers le mot de récipient trouvé dans le Conditionnement — lignes 755-759
+('BTL', ratio=1, renommé en 'CARTON' d'après 'Colis de 12 bouteilles', alors que le ratio=1
+confirme déjà que c'est vendu à la bouteille, pas au colis de 12).
+
+Corrigé en étendant le bloc `memes_unites` : il réinitialise maintenant aussi D (`nouveau_d`/
+`couleur_d`/`commentaire_d`) et pose `ratio_pc_deja_confirme = True`.
+
+**Régression trouvée en validant (1ère version)** : réinitialiser D sans condition annulait
+AUSSI la normalisation purement orthographique silencieuse (sans couleur, ex: 'PIECE'/'pièce'/
+'UNITE' -> 'PC', même catégorie) qui n'a rien à voir avec cette décision — trouvé sur Base
+article groupement 3 (lignes 67-70/74) et MDC_IMPORT_MARCHE (lignes 235-243). Corrigé en ne
+réinitialisant D que si une couleur avait réellement été posée (`resultat.couleur_d is not
+None`).
+
+**2e régression trouvée en validant** : réinitialiser D dès qu'une couleur est posée touchait
+AUSSI une règle différente et toujours valable (plus haut dans la même fonction) : l'Unité de
+référence écrite comme un mot de récipient libre ('SEAU', 'SAC', 'BOCAL', 'FLACON'...) n'est de
+toute façon JAMAIS une valeur BPU acceptée, et doit devenir 'PC' même quand elle est identique à
+l'Unité de commande avec un prix identique — trouvé sur de nombreuses lignes du fichier LOIRET
+(439/522/542/562/582/602/665/705/725/765/785/805/845). Corrigé en excluant aussi le cas où
+`resultat.nouveau_d == "PC"` de la réinitialisation.
+
+Validé : avant/après cellule à cellule sur les 7 fichiers réels + LOIRET, les deux moteurs
+séparément, à chaque itération du correctif (3 versions). **Aucun changement sur les 7 fichiers
+de référence** (vérifié aux 3 étapes). Sur LOIRET : les lignes 624/625/629-662/673-677/755-759
+ne sont plus forcées vers KG/L/CARTON alors que D=L et K=M, les lignes 439/522/542/etc.
+restent forcées vers 'PC' comme avant (règle différente, non concernée). Les 3 suites de
+non-régression passent. Docker reconstruit, HTTP 200 vérifié.
+
+### 105. Format de boîte de conserve abrégé ('B5/1', 'B3/1'...) jamais reconnu comme équivalent à 'BOITE N/M' ; code historique 'boîte A10' jamais mappé à son format normalisé '3/1'
+
+Demandé le 2026-12-01, fichier LOIRET (feuille "BPU - LOT 1", lignes 442-470, 731-843) : "Sobre
+o formato B5/1, b3/1... se tem no conditionnement ele deve ser mapeado e equivalente a boite 5/1
+etc, e lembre que boite a10 é o mesmo que boite 3/1 e entao b3/1."
+
+Confirmé sur données réelles : Unité de référence ET Unité de commande déjà écrites sous forme
+abrégée ('B5/1', 'B3/1', 'B4/4'...), Conditionnement écrivant le mot complet ('boîte 5/1'), ou
+le code historique de conserverie 'boîte A10' (lignes 443/444, confirmé par l'utilisatrice
+équivalent à '3/1'). Deux symptômes :
+- D ('B5/1') tombait dans le garde-fou final du moteur partagé ("Unité de référence inhabituelle
+  — non convertie automatiquement"), alors que ce format est une unité à part entière reconnue
+  par la base métier (voir `reconsidere_format_boite`, déjà en place pour la forme complète).
+- L ('B5/1') était renommé à tort vers 'BOITE' générique par la vérification finale
+  (`verifie_unite_commande_etendue`) : `categorie_commande('B5/1')` ne correspondant à aucune
+  catégorie connue, la comparaison échouait et la forme précise ('5/1') était perdue.
+
+Corrigé :
+1. Nouveau `RE_FORMAT_BOITE_ABREGE` (`^b\s*(\d+)\s*/\s*(\d+)$`) : dans le moteur partagé, un
+   retour précoce (`traite_ligne`) laisse D intact dès qu'il correspond à ce format. Dans
+   `verifie_unite_commande_etendue` (audit_general.py/commentaires.py), `cat` est traité comme
+   'boite' dès qu'il correspond à cette forme abrégée, rejoignant la comparaison déjà en place
+   pour 'BOITE N/M'.
+2. Nouveau `RE_FORMAT_BOITE_A` + `EQUIVALENCES_BOITE_A = {"10": "3/1"}` : `reconsidere_format_
+   boite` reconnaît maintenant aussi 'boîte A<N>' dans le Conditionnement, via la fonction
+   partagée `_format_boite_depuis_texte`. **Volontairement limité à 'A10' = '3/1'**, la seule
+   équivalence confirmée avec l'utilisatrice — ne pas deviner d'autres codes 'A<N>'.
+
+Validé : avant/après cellule à cellule sur les 7 fichiers réels + LOIRET, les deux moteurs
+séparément. **Aucun changement sur les 7 fichiers de référence** (aucun ne contient ce format).
+Sur LOIRET : les lignes 442-470/731-843 (feuille "BPU - LOT 1") n'affichent plus "Unité de
+référence inhabituelle" sur D, et L garde son format précis ('B5/1', 'B3/1'...) au lieu d'être
+réduit à 'BOITE' générique. Les 3 suites de non-régression passent. Docker reconstruit, HTTP 200
+vérifié.
+
+### 106. 'kilo'/'kilogramme' jamais reconnus comme synonymes de 'KG' par le moteur partagé (contrairement à 'litre'/L) — tombaient dans le garde-fou générique "Unité de référence inhabituelle"
+
+Demandé le 2026-12-01, en préparant un document de présentation listant les règles du moteur
+"commentaires seulement" par colonne. Une 1ère rédaction de ce document affirmait, d'après le
+code lu statiquement, que 'kilo'/'kilogramme' étaient silencieusement normalisés vers 'KG' —
+l'utilisatrice a demandé confirmation ("voce tem certeza que faz isso?"). **Vérifié par
+exécution réelle** (pas seulement lu) : faux. Le moteur partagé (`first_scripts/first_attempt_
+v2_prototype.py`, fonction `traite_ligne`) ne reconnaît QUE `ur == "kg"` ou `ur in ("l",
+"litre")` comme unités déjà au poids/volume — 'kilo'/'kilogramme' ne correspondent à aucun des
+deux, tombent dans le garde-fou final de la fonction ("Unité de référence inhabituelle (...) —
+non convertie automatiquement"), et ne sont donc jamais convertis, contrairement à ce qu'un
+commentaire du code (dans `audit_general_commentaires.py`) laissait penser.
+
+Corrigé en étendant à "kilo"/"kilogramme" partout où `ur`/`uc` sont comparés à "kg" dans cette
+fonction (4 endroits : l'incompatibilité kg/L — Priorité 0 —, le test "déjà kg/L" — Priorité B —,
+et les deux vérifications "l'Unité de commande est-elle déjà kg/L" qui en dépendent), pour que
+'kilo'/'kilogramme' se comportent exactement comme 'litre' le fait déjà pour 'l'. Vérifié que le
+cas d'incompatibilité physique (ex: D='kilo', L='litre') reste correctement détecté après le
+correctif (pas juste silencieusement avalé par le nouveau cas "déjà kg").
+
+Validé : appel direct + classeur réel construit pour l'occasion (aucun des 7 fichiers de
+référence ni LOIRET ne contient "kilo"/"kilogramme" littéralement — confirmé par recherche
+exhaustive). 'kilo'/'kilogramme' seuls → normalisés en 'KG' silencieusement, dans les deux
+moteurs. 'kilo' vs 'litre' (incompatibles) → toujours détecté et signalé correctement. **Aucun
+changement sur les 7 fichiers de référence** (absence totale de la graphie dans ces fichiers).
+Les 3 suites de non-régression passent. Docker reconstruit, HTTP 200 vérifié.
+
+### 107. Référence produit répétée avec un Prix de référence DIFFÉRENT : jamais signalé (seul le cas "référence ET prix identiques" l'était)
+
+Demandé le 2026-12-01, en relisant le même document de présentation : "para a reference, nao
+tem tambem a opcao de so a referencia sozinha ser a mesma para verificar se nao é copia?"
+Vérifié par exécution réelle avant de répondre : `signale_copies_possibles_fournisseur` ne
+groupait que par `(référence, prix de référence)` ensemble — deux lignes avec la MÊME référence
+mais un prix DIFFÉRENT ne produisaient aucun signalement, alors que ce cas est potentiellement
+plus préoccupant que l'inverse (confusion de code produit entre deux articles distincts, ou
+prix mis à jour sur une seule des deux lignes).
+
+Ajouté un second regroupement, par référence SEULE : quand une référence apparaît avec au moins
+deux prix de référence distincts, chaque ligne dont le prix diffère d'au moins une autre est
+signalée avec `COULEUR_A_VERIFIER` (pas `COULEUR_RATIO_SUSPECT` — ambigu, pas forcément une
+erreur, à l'utilisatrice de juger). Les lignes déjà signalées par le mécanisme existant (même
+référence ET même prix qu'une autre ligne) sont exclues de ce second signalement, pour ne pas
+empiler deux commentaires redondants sur la même cellule.
+
+Validé : cas construit à la main (3 lignes, même référence, 2 à 5,0€ + 1 à 7,5€) — les 2 lignes
+à 5,0€ gardent seulement "copie possible" entre elles, la ligne à 7,5€ reçoit le nouveau
+signalement citant les deux autres. Avant/après cellule à cellule sur les 7 fichiers réels +
+LOIRET, les deux moteurs séparément : **impact réel sur les 7 fichiers de référence** (cas
+jamais rencontré avant, car jamais recherché) — totaux mis à jour dans les 3 fichiers de test
+(voir leurs commentaires inline, dates 2026-12-01, règle n°107) : groupement 1 (174,800)→
+(174,806)/757→763, groupement 2 (293,871)→(293,881)/820→830, groupement 3 (217,1007)→
+(217,1017)/970→980, groupement 4 (191,993)→(191,1001)/945→953, groupement 5 (219,865)→
+(219,869)/840→844, groupement commun (743,1279)→(743,1314)/936→971, MDC (165,670)→(165,672)/
+693→695. Chaque nouvelle paire/groupe vérifiée individuellement (toutes des références
+réellement répétées avec des prix réellement différents, aucun faux positif trouvé). Les 3
+suites de non-régression passent (après mise à jour des totaux). Docker reconstruit, HTTP 200
+vérifié.

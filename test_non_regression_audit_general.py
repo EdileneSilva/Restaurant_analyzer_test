@@ -41,16 +41,23 @@ TOTAUX = {
     # "SOUS-groupe du conditionnement" (ligne 564, 'CARTON DE 3 X 18 PIECES') existait déjà mais
     # restait invisible, posé seulement sur D (jamais affiché quand D ne change pas réellement
     # de texte, ex: Unité de référence déjà 'PC') — désormais dupliqué sur M (toujours affiché).
-    "2026 09 22 Base article groupement 1.xlsx": (174, 800),
+    # (174, 800) -> (174, 806) le 2026-12-01 — voir règle n°107 : même Référence produit répétée
+    # avec un prix de référence différent, jamais signalé avant (lignes 193/197, 263/279,
+    # 274/357 — 3 paires, 6 cellules).
+    "2026 09 22 Base article groupement 1.xlsx": (174, 806),
     # (293, 878) -> (293, 871) le 2026-11-30 — voir règle n°91 ci-dessous.
-    "2026 09 22 Base article groupement 2.xlsx": (293, 871),
+    # (293, 871) -> (293, 881) le 2026-12-01 — règle n°107 (5 paires, 10 cellules).
+    "2026 09 22 Base article groupement 2.xlsx": (293, 881),
     # groupement 3 : (224, 1024) -> (217, 1017) le 2026-11-30 — voir règle n°90 ci-dessous.
     # (217, 1017) -> (217, 1007) le 2026-11-30 — voir règle n°91 ci-dessous.
-    "2026 09 22 Base article groupement 3.xlsx": (217, 1007),
+    # (217, 1007) -> (217, 1017) le 2026-12-01 — règle n°107 (5 paires, 10 cellules).
+    "2026 09 22 Base article groupement 3.xlsx": (217, 1017),
     # (191, 1003) -> (191, 993) le 2026-11-30 — voir règle n°91 ci-dessous.
-    "2026 09 22 Base article groupement 4.xlsx": (191, 993),
+    # (191, 993) -> (191, 1001) le 2026-12-01 — règle n°107 (4 paires, 8 cellules).
+    "2026 09 22 Base article groupement 4.xlsx": (191, 1001),
     # (219, 889) -> (219, 865) le 2026-11-30 — voir règle n°91 ci-dessous.
-    "2026 09 22 Base article groupement 5.xlsx": (219, 865),
+    # (219, 865) -> (219, 869) le 2026-12-01 — règle n°107 (2 paires, 4 cellules).
+    "2026 09 22 Base article groupement 5.xlsx": (219, 869),
     # groupement commun : (748, 1299) -> (744, 1295) le 2026-11-30 — voir règle n°85 ci-dessous.
     # (744, 1295) -> (744, 1287) le 2026-11-30 — voir règle n°90 ci-dessous.
     # (744, 1287) -> (744, 1280) le 2026-11-30 — voir règle n°91 ci-dessous.
@@ -60,7 +67,8 @@ TOTAUX = {
     # vs 'BISCUIT PETIT BEURRE (100) 1.25KG' — 170g par biscuit impliquerait 17kg pour 100, pas
     # 1,25kg ; l'ancien comportement faisait confiance à la Désignation fournisseur sans jamais
     # vérifier l'autre source).
-    "2026 09 22 Base article groupement commun.xlsx": (743, 1279),
+    # (743, 1279) -> (743, 1314) le 2026-12-01 — règle n°107 (17 paires/groupes, 35 cellules).
+    "2026 09 22 Base article groupement commun.xlsx": (743, 1314),
     # MDC_IMPORT_MARCHE : (193, 721) -> (191, 704) le 2026-11-13 — demandé par l'utilisatrice :
     # quand Unité de référence = Unité de commande D'ORIGINE (même mot) ET Prix de référence =
     # Prix de commande, la quantité lue dans le Conditionnement ne doit plus être traitée comme
@@ -86,7 +94,8 @@ TOTAUX = {
     # désormais coloré/commenté — l'ancien code colorait/commentait les DEUX côtés, même celui
     # qui restait identique (ex: lignes 142/143/145, Unité de référence déjà 'KG', mais
     # commentée "les deux unités sont uniformisées" comme si elle avait aussi changé).
-    "MDC_IMPORT_MARCHE - Lots frais 2026 exel.xlsx": (165, 670),
+    # (165, 670) -> (165, 672) le 2026-12-01 — règle n°107 (ligne 146/171, 1 paire, 2 cellules).
+    "MDC_IMPORT_MARCHE - Lots frais 2026 exel.xlsx": (165, 672),
 }
 # Règle n°90 (2026-11-30) : "même Unité de référence/commande" accepte aussi deux ÉCRITURES
 # différentes de la catégorie "vente à la pièce" (ex: 'PC'/'PIECE', 'PC'/'PCE', 'PIECE'/'PU') —

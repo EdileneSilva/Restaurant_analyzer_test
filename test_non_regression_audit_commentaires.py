@@ -26,23 +26,29 @@ DOSSIER_REFERENCE = audit.DOSSIER_ENTREE
 TOTAUX_CELLULES = {
     # 756 -> 757 le 2026-12-01 — moteur partagé, même raison que test_non_regression_audit_
     # general.py (TOTAUX) : règle n°102, signalement "SOUS-groupe" désormais dupliqué sur M.
-    "2026 09 22 Base article groupement 1.xlsx": 757,
+    # 757 -> 763 le 2026-12-01 — règle n°107 (3 paires, 6 cellules).
+    "2026 09 22 Base article groupement 1.xlsx": 763,
     # 827 -> 820 le 2026-11-30 — voir règle n°91 ci-dessous.
-    "2026 09 22 Base article groupement 2.xlsx": 820,
+    # 820 -> 830 le 2026-12-01 — règle n°107 (5 paires, 10 cellules).
+    "2026 09 22 Base article groupement 2.xlsx": 830,
     # 987 -> 980 le 2026-11-30 — voir règle n°90 ci-dessous.
     # 980 -> 970 le 2026-11-30 — voir règle n°91 ci-dessous.
-    "2026 09 22 Base article groupement 3.xlsx": 970,
+    # 970 -> 980 le 2026-12-01 — règle n°107 (5 paires, 10 cellules).
+    "2026 09 22 Base article groupement 3.xlsx": 980,
     # 955 -> 945 le 2026-11-30 — voir règle n°91 ci-dessous.
-    "2026 09 22 Base article groupement 4.xlsx": 945,
+    # 945 -> 953 le 2026-12-01 — règle n°107 (4 paires, 8 cellules).
+    "2026 09 22 Base article groupement 4.xlsx": 953,
     # 864 -> 840 le 2026-11-30 — voir règle n°91 ci-dessous.
-    "2026 09 22 Base article groupement 5.xlsx": 840,
+    # 840 -> 844 le 2026-12-01 — règle n°107 (2 paires, 4 cellules).
+    "2026 09 22 Base article groupement 5.xlsx": 844,
     # 956 -> 952 le 2026-11-30 — voir règle n°85 ci-dessous.
     # 952 -> 944 le 2026-11-30 — voir règle n°90 ci-dessous.
     # 944 -> 937 le 2026-11-30 — voir règle n°91 ci-dessous.
     # 937 -> 936 le 2026-12-01 — voir règle n°99 (même raison que test_non_regression_audit_
     # general.py, TOTAUX : ligne 996, Désignation/Désignation fournisseur en désaccord sur le
     # poids, Poids à l'unité de référence ne se remplit plus en silence).
-    "2026 09 22 Base article groupement commun.xlsx": 936,
+    # 936 -> 971 le 2026-12-01 — règle n°107 (17 paires/groupes, 35 cellules).
+    "2026 09 22 Base article groupement commun.xlsx": 971,
     # 744 -> 727 le 2026-11-13, même raison que test_non_regression_audit_general.py (TOTAUX) —
     # voir catalogue_erreurs.md, règle n°61.
     # 727 -> 700 le 2026-11-30 — même famille de règle, élargie à l'Unité de commande elle-même
@@ -55,7 +61,8 @@ TOTAUX_CELLULES = {
     # 696 -> 693 le 2026-12-01 — moteur partagé, même raison que test_non_regression_audit_
     # general.py (TOTAUX) : seul le côté (D ou L) qui change réellement est coloré/commenté
     # quand les deux étaient physiquement incompatibles.
-    "MDC_IMPORT_MARCHE - Lots frais 2026 exel.xlsx": 693,
+    # 693 -> 695 le 2026-12-01 — règle n°107 (ligne 146/171, 1 paire, 2 cellules).
+    "MDC_IMPORT_MARCHE - Lots frais 2026 exel.xlsx": 695,
 }
 # Règle n°90 (2026-11-30) : voir le commentaire équivalent dans
 # test_non_regression_audit_general.py (TOTAUX) — même changement, même raison, dans le moteur
