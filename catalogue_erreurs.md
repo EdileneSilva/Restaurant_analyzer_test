@@ -113,6 +113,9 @@ confirmés dans `pret_pour_audit/`), gravité pressentie, et si une règle exist
 - 105. Format de boîte de conserve abrégé ('B5/1', 'B3/1'...) jamais reconnu comme équivalent à 'BOITE N/M' ; code historique 'boîte A10' jamais mappé à son format normalisé '3/1'
 - 106. 'kilo'/'kilogramme' jamais reconnus comme synonymes de 'KG' par le moteur partagé (contrairement à 'litre'/L) — tombaient dans le garde-fou générique "Unité de référence inhabituelle"
 - 107. Référence produit répétée avec un Prix de référence DIFFÉRENT : jamais signalé (seul le cas "référence ET prix identiques" l'était)
+- 108. Palette de couleurs du moteur "commentaires seulement" réduite à 4 couleurs sémaphore (vert/jaune/orange/rouge) ; régression trouvée en implémentant : des comparaisons internes se fiaient à l'égalité entre constantes de couleur, pas seulement à l'affichage
+- 109. Multiplicateur isolé en fin de Conditionnement sans aucun chiffre avant lui ('SOUS ATH X 40') déjà confirmant le ratio, mais signalé comme "rien ne le confirme" (message prudent de la règle n°102)
+- 110. "Unité de référence libre non valide (SAC/COLIS/BOITE...) → PC" (règle n°104/99) n'était vérifiée QUE si le Conditionnement se laisse analyser par determine_base_et_quantite — le même cas structurel restait invisible sinon
 
 **En ajoutant une règle n°82+ : ajouter aussi une ligne ici**, dans l'ordre numérique, sinon
 l'index devient faux et inutile.
@@ -3296,3 +3299,114 @@ jamais rencontré avant, car jamais recherché) — totaux mis à jour dans les 
 réellement répétées avec des prix réellement différents, aucun faux positif trouvé). Les 3
 suites de non-régression passent (après mise à jour des totaux). Docker reconstruit, HTTP 200
 vérifié.
+
+### 108. Palette de couleurs du moteur "commentaires seulement" réduite à 4 couleurs sémaphore (vert/jaune/orange/rouge) ; régression trouvée en implémentant : des comparaisons internes se fiaient à l'égalité entre constantes de couleur, pas seulement à l'affichage
+
+Demandé le 2026-12-01 : "quero que voce reavalie o codigo de cores para este que so tem
+comentarios, pois me parece meio confuso. Pense num modo logico e simples de entender." Une 1ère
+simplification (antérieure à cette session) avait déjà réduit 12 constantes nommées à 8 couleurs
+visuellement distinctes — encore trop pour quelqu'un qui ne travaille pas avec ce fichier au
+quotidien, et le vert choisi pour "prix inexpliqué"/"cousteron" (un vrai problème) restait
+contre-intuitif (le vert signale d'habitude "tout va bien").
+
+Analysé les 8 couleurs par CE QU'IL FAUT FAIRE (pas par origine technique) et proposé 4
+catégories, validées avec l'utilisatrice avant d'implémenter :
+- 🟢 vert — déjà ajusté automatiquement (mécanique), rien à décider.
+- 🟡 jaune — ambigu, une question pour la personne (couvre aussi les champs optionnels vides).
+- 🟠 orange — il manque quelque chose (champ obligatoire vide, ou prix à 0€).
+- 🔴 rouge — un vrai problème (incohérence, copie possible, ligne dupliquée/résiduelle).
+
+**Régression trouvée en implémentant (1ère version)** : fusionner directement les constantes
+`motor.COULEUR_*`/locales vers les 4 couleurs d'affichage (ex: `motor.COULEUR_RATIO_SUSPECT =
+motor.COULEUR_PRIX_INEXPLIQUE = "FFFFC7CE"`) cassait des comparaisons internes qui se fient à
+l'ÉGALITÉ entre ces constantes pour savoir QUELLE règle a posé la couleur sur une cellule — pas
+seulement pour l'affichage (ex: `reconsidere_prix_inexplique` : `if resultat.couleur_m !=
+motor.COULEUR_PRIX_INEXPLIQUE: return`, deux endroits du moteur partagé avec la même logique).
+Une fois `COULEUR_PRIX_INEXPLIQUE` rendue égale à `COULEUR_RATIO_SUSPECT`, cette fonction se
+déclenchait aussi sur des lignes où c'est une règle complètement différente (le signalement
+"SOUS-groupe du conditionnement", catalogue n°102) qui avait posé cette couleur sur M — et
+l'effaçait à tort. Trouvé en validant (fichier LOIRET lignes 408/410/411/412 : le commentaire
+"SOUS-groupe" sur M disparaissait, remplacé par un commentaire différent et incorrect sur L).
+
+Corrigé en séparant clairement les deux rôles : les constantes `motor.COULEUR_*`/locales
+restent LOGIQUES (chacune sa valeur distincte, comme avant — aucune comparaison interne
+cassée), et une nouvelle fonction `_couleur_affichage()` + `PALETTE_AFFICHAGE_SEMAPHORE`
+convertit vers l'une des 4 couleurs d'affichage UNIQUEMENT au moment de poser le remplissage
+Excel (dans `marque()`, et aux quelques endroits qui posent un fill sans passer par `marque()` :
+champs vides, Bio, Label). `COULEUR_DUPLICATA` (ligne entière, rouge plein) reste inchangée —
+déjà dans la bonne famille de couleur, juste plus saturée pour une ligne entière.
+
+Limité à `audit_general_commentaires.py` : `audit_general.py` ("complet") n'est pas concerné,
+demandé explicitement pour "este que só tem comentários".
+
+Validé : avant/après cellule à cellule sur les 7 fichiers réels + LOIRET, les deux moteurs
+séparément, aux deux versions du correctif. **1ère version** : lignes 408/410/411/412 du
+fichier LOIRET montraient un vrai changement de commentaire (pas seulement de couleur) — la
+régression ci-dessus. **Version corrigée** : 0 changement de valeur ou de commentaire nulle
+part (7 fichiers de référence + LOIRET) — uniquement des couleurs, et seulement dans
+`audit_general_commentaires.py` (`audit_general.py` : 0 changement, confirmé). 6478 cellules
+recolorées sur LOIRET, toutes les transitions de couleur vérifiées correspondre exactement aux
+4 couleurs attendues. Les 3 suites de non-régression passent (aucun total à mettre à jour — la
+couleur ne compte pas dans les totaux). Docker reconstruit, HTTP 200 vérifié.
+
+### 109. Multiplicateur isolé en fin de Conditionnement sans aucun chiffre avant lui ('SOUS ATH X 40') déjà confirmant le ratio, mais signalé comme "rien ne le confirme" (message prudent de la règle n°102)
+
+Demandé le 2026-12-01, fichier LOIRET lignes 889/897 : "Para as linhas 889 e 897... a divisao
+da exatamente o numero de pieces no conditionnement, nesse caso nenhum erro deveria ser
+destacado." Vérifié : Unité de référence 'PC', Conditionnement 'SOUS ATH X 40'/'SOUS ATH X 10',
+ratio Prix commande ÷ Prix référence = 40.0/10.0 exactement — le "40"/"10" du Conditionnement
+EST le nombre de pièces, mais le message prudent de la règle n°102 ("rien dans le
+Conditionnement ni la Désignation ne le confirme") l'affirmait quand même, car cette règle ne
+vérifiait jamais si un nombre du Conditionnement confirmait déjà le ratio avant d'afficher ce
+message.
+
+Corrigé en ajoutant `RE_MULTIPLICATEUR_FINAL_SANS_CHIFFRE` (`^[^\d]+x\s*(\d+)\s*$`) : reconnaît
+un multiplicateur isolé en toute fin de Conditionnement, à condition qu'AUCUN chiffre
+n'apparaisse avant le 'x' (exclut volontairement tous les formats à poids déjà reconnus
+ailleurs, ex: '125GX4', '2,5KGx6', qui ont toujours un chiffre avant le 'x' final). Quand ce
+nombre correspond exactement au ratio entier déjà calculé, la ligne est confirmée en silence
+(`ratio_pc_deja_confirme`) au lieu d'afficher le message prudent.
+
+Validé : avant/après cellule à cellule sur les 7 fichiers réels + LOIRET, les deux moteurs
+séparément. **Aucun changement sur les 7 fichiers de référence** (ce format n'y apparaît pas).
+Sur LOIRET : exactement 2 cellules changées (lignes 889 et 897, colonne Prix de commande,
+message retiré) — aucun autre effet de bord malgré un motif volontairement large (recherché
+contre toutes les occurrences du fichier avant d'implémenter : les autres correspondances
+('100GX4', '2,5KGx6'...) ont toutes un chiffre avant le 'x', donc exclues par construction).
+Les 3 suites de non-régression passent. Docker reconstruit, HTTP 200 vérifié.
+
+### 110. "Unité de référence libre non valide (SAC/COLIS/BOITE...) → PC" (règle n°104/99) n'était vérifiée QUE si le Conditionnement se laisse analyser par determine_base_et_quantite — le même cas structurel restait invisible sinon
+
+Demandé le 2026-12-01 : "tem sac que tem alarme e outros não, tem colis que tem alarme e
+outros não, investigue o motivo." Vérifié par traçage d'exécution (`sys.settrace`) entre deux
+lignes réelles structurellement identiques : ligne 475 (D='SAC', Conditionnement='SAC DE 1 Kg',
+K=M=4,77€) signalée correctement ; ligne 481 (D='SAC', Conditionnement='sac de 450 gx12',
+K=M=2,02€) jamais signalée. Cause : la règle "D est un mot de récipient libre, jamais une
+unité BPU valide, devient PC quand le ratio ≈ 1" (catalogue n°99/104) est nichée à l'intérieur
+d'un `if info_contenant:` — `info_contenant = determine_base_et_quantite(conditionnement)` —
+qui ne réussit QUE pour les formats de poids reconnus ('SAC DE 1 Kg'). Pour '450 gx12' (un
+multiplicateur collé après l'unité, motif jamais prévu par cette fonction), `info_contenant`
+est `None`, et toute la règle — qui ne dépend pourtant QUE d'une comparaison directe Prix de
+référence/Prix de commande, pas du Conditionnement — n'était simplement jamais atteinte.
+
+Corrigé en ajoutant un `else:` au `if info_contenant:`, répétant la même vérification de façon
+indépendante de l'analyse du Conditionnement.
+
+**Régression trouvée en validant (1ère version)** : le nouveau repli interceptait AUSSI des
+lignes où le Conditionnement décrit un NOMBRE DE PIÈCES reconnu par une fonction différente
+(`extraire_nombre_pieces`, ex: 'Seau de 75 pièces') — ces lignes étaient auparavant transmises
+plus loin, au moteur partagé (`motor.traite_ligne`, branche PACKAGE_TYPES), qui donne un
+message bien plus précis ("le conditionnement décrit N pièces... l'unité de commande reprend
+le contenant d'origine"). Le nouveau repli, posé avant que ce moteur partagé ne soit jamais
+appelé, remplaçait ce message précis par le message générique — trouvé sur le fichier de
+référence MDC_IMPORT_MARCHE, lignes 138-141. Corrigé en excluant ce cas du repli
+(`motor.extraire_nombre_pieces(conditionnement) is None` en garde).
+
+Validé : avant/après cellule à cellule sur les 7 fichiers réels + LOIRET, les deux moteurs
+séparément, aux deux versions du correctif. **1ère version** : 8-12 cellules changées sur
+MDC_IMPORT_MARCHE (régression ci-dessus). **Version corrigée** : **aucun changement sur les 7
+fichiers de référence** (confirmé : lignes 138-141 de MDC_IMPORT_MARCHE inchangées). Sur
+LOIRET : 121 lignes, 141 cellules changées (complet et commentaires séparément) — échantillon
+vérifié en détail (SAC/COLIS/POCHE/BRIQUE/PAQUET/BOUTEILLE, tous avec ratio Prix commande ÷
+Prix référence = 1 exactement, tous correctement reconnus comme "pas une unité BPU valide").
+Les 3 suites de non-régression passent. Docker reconstruit, HTTP 200 vérifié.

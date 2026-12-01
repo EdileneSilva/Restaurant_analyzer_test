@@ -2522,19 +2522,14 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
                     # ne pas affirmer une seule direction de correction sans savoir laquelle des
                     # deux valeurs est fautive.
                     r.commentaire_k = (
-                        f"Le Prix de référence actuel ({formate_prix(prix_ref)}€) ne correspond "
-                        f"pas au Prix de commande ({formate_prix(prix_cmd)}€) divisé par la "
-                        f"quantité du conditionnement ('{conditionnement}' = {qte_affichee} "
-                        f"{base}). Deux lectures possibles, impossible de savoir laquelle est "
-                        f"la bonne : soit le Prix de référence devrait être "
-                        f"{formate_prix(prix_cmd)}€ ÷ {qte_affichee} {base} = "
-                        f"{formate_prix(nouveau_k)}€ (si {formate_prix(prix_cmd)}€ couvre tout "
-                        f"le conditionnement), soit le Prix de commande devrait être "
-                        f"{formate_prix(prix_ref)}€ × {qte_affichee} = "
-                        f"{formate_prix(prix_ref * quantite)}€ (si {formate_prix(prix_ref)}€ "
-                        f"est déjà le bon prix au {base}) — à vérifier, rien n'est modifié "
-                        "automatiquement. (ratio Prix commande ÷ Prix référence = "
-                        f"{prix_cmd} ÷ {prix_ref} = {round(ratio_prix, 3)}).")
+                        f"Incohérence : Prix de référence ({formate_prix(prix_ref)}€) ≠ Prix "
+                        f"de commande ({formate_prix(prix_cmd)}€) ÷ quantité du conditionnement "
+                        f"('{conditionnement}' = {qte_affichee} {base}). Deux lectures "
+                        f"possibles : Prix de référence = {formate_prix(nouveau_k)}€ "
+                        f"({formate_prix(prix_cmd)}€ ÷ {qte_affichee} {base}), ou Prix de "
+                        f"commande = {formate_prix(prix_ref * quantite)}€ "
+                        f"({formate_prix(prix_ref)}€ × {qte_affichee}) — à vérifier, rien "
+                        f"n'est modifié automatiquement. (ratio = {round(ratio_prix, 3)}).")
                     # 3e piste : le ratio réel colle à un AUTRE entier que celui lu dans le
                     # Conditionnement — signe possible que c'est le Conditionnement lui-même
                     # qui est faux/périmé (pas les prix). Demandé par l'utilisatrice le
@@ -2546,21 +2541,17 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
                             and abs(ratio_prix - entier_proche) <= motor.TOLERANCE_RATIO * entier_proche
                             and abs(entier_proche - quantite) > 0.01):
                         r.commentaire_k += (
-                            f" Autre piste : le ratio réel observé ({round(ratio_prix, 3)}) est très "
-                            f"proche de l'entier {entier_proche}, différent de la quantité lue "
-                            f"dans le Conditionnement ({qte_affichee}) — c'est peut-être le "
-                            f"Conditionnement qui devrait indiquer {entier_proche}, pas un des "
-                            "deux prix qui est faux.")
+                            f" Autre piste : le ratio réel ({round(ratio_prix, 3)}) colle "
+                            f"plutôt à {entier_proche}, pas à {qte_affichee} — c'est peut-être "
+                            f"le Conditionnement qui devrait indiquer {entier_proche}.")
                     if mot in ("piece", "pièce"):
                         # 'piece' générique (pas un vrai récipient nommé) : l'incohérence peut
                         # aussi bien venir d'une Unité de référence mal choisie (l'article est
                         # peut-être vendu à la pièce, pas au kg/L) que d'un prix de référence
                         # erroné — les deux pistes sont à vérifier, pas seulement le prix.
                         r.commentaire_k += (
-                            f" Autre piste à considérer : l'article est peut-être vendu à la "
-                            f"pièce, pas au {base} — dans ce cas, ce serait l'Unité de "
-                            f"référence ('{unite_ref}') qu'il faudrait changer en 'PC', plutôt "
-                            "que le prix.")
+                            f" Autre piste : vendu à la pièce ? L'Unité de référence "
+                            f"('{unite_ref}') devrait alors devenir 'PC', pas le prix.")
 
                 if l_change:
                     r.nouveau_l = l_novo
@@ -2580,6 +2571,43 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
                 if not k_change:
                     r.ratio_pc_deja_confirme = True
                 return r  # coherent ou signalé ci-dessus — D/K/L déjà tranchés ici
+        else:
+            # Conditionnement non reconnu par determine_base_et_quantite (ex: 'sac de 450
+            # gx12', un multiplicateur collé à l'unité que ce motif ne prévoit pas) : la
+            # question "D est-il une unité BPU valide" ne dépend pourtant pas de cette analyse
+            # du Conditionnement — seulement d'une comparaison directe Prix de référence/Prix
+            # de commande (même test que ci-dessus, plus haut dans ce bloc). Sans ce repli, le
+            # même cas exact (D='SAC'/'COLIS'/'BOITE', ratio = 1) restait signalé ou pas selon
+            # que le Conditionnement se laisse analyser ou non — une incohérence trouvée par
+            # l'utilisatrice ("tem sac que tem alarme e outros não"). Demandé le 2026-12-01
+            # (catalogue n°110, fichier LOIRET ligne 481 : Conditionnement 'sac de 450 gx12',
+            # D='SAC', K=M=2.02€ — jamais signalé, contrairement à la ligne 475 toute proche,
+            # structurellement identique mais avec un Conditionnement reconnu).
+            #
+            # Exclut le cas où le Conditionnement décrit un NOMBRE DE PIÈCES reconnu (ex: 'Seau
+            # de 75 pièces', 'Colis de 4 x 10 pièces') : ce cas est mieux traité plus loin, par
+            # le moteur partagé (motor.traite_ligne, branche PACKAGE_TYPES) — message plus
+            # précis ("reprend le contenant d'origine", prix par pièce). Sans cette exclusion,
+            # ce repli interceptait le cas AVANT que le moteur partagé ne soit jamais appelé,
+            # remplaçant son message par le générique ci-dessous — régression trouvée en
+            # validant (fichier MDC_IMPORT_MARCHE, lignes 138-141).
+            if motor.extraire_nombre_pieces(conditionnement) is None:
+                ratio_prix_repli = prix_cmd / prix_ref
+                if ((base_ref_norm_precoce in ("pc", "piece", "pièce", "unite", "unité")
+                     or base_ref_norm_precoce in _MOTS_CONTENANT_CONNUS)
+                        and abs(ratio_prix_repli - 1) <= motor.TOLERANCE_RATIO
+                        and base_ref_norm_precoce not in ("pc", "pièce", "piece", "unite", "unité")):
+                    r = motor.Resultat()
+                    r.nouveau_d = "PC"
+                    r.couleur_d = motor.COULEUR_UNITE_TRANSFORMEE
+                    r.commentaire_d = (
+                        f"Unité de référence changée de '{unite_ref}' vers 'PC' : le prix "
+                        f"de commande ({prix_cmd}) est égal au prix de référence "
+                        f"({prix_ref}), le produit est vendu à la pièce/au récipient entier "
+                        f"('{unite_ref}' n'est de toute façon pas une unité BPU valide). "
+                        "(ratio Prix commande ÷ Prix référence = "
+                        f"{prix_cmd} ÷ {prix_ref} = {round(ratio_prix_repli, 3)}).")
+                    return r
 
     # Compte nu abrégé ('Pot ind x24pc', 'x24pc'... — voir RE_MULTIPLICATEUR_BARE) quand
     # l'unité de référence est déjà à la pièce/l'unité ET qu'un poids par pièce est déjà connu
