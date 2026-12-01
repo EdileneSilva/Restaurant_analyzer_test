@@ -97,7 +97,7 @@ _MOTS_REGEX = "pi[eè]ce|" + "|".join(MOTS_CONTENANT)
 _UNITES_REGEX = "kg|kilo|gr|g|gramme|l|litre|ml|cl|mg"
 motor.FACTEUR_VERS_KG_OU_L["gr"] = 0.001
 motor.base_depuis_unite = lambda unite: (
-    "kg" if unite.lower() in ("kg", "kilo", "g", "gr", "gramme", "mg") else "l")
+    "kg" if unite.lower() in ("kg", "kilo", "g", "gr", "gramme", "mg", "k") else "l")
 
 # Tolérance utilisée partout pour valider un ratio Prix commande ÷ Prix référence contre une
 # quantité attendue (5 % jugé trop permissif, 2 % trop strict — des cas réels ne passaient pas
@@ -176,8 +176,19 @@ motor.RE_CONTENANT_MULTIPLIE = re.compile(
     rf"^\s*(\d+)\s*({_MOTS_REGEX})s?\s+{_MOT_QUALIFICATIF}(?:de\s+)?([\d,.]+)\s*({_UNITES_REGEX})\s*$", re.I)
 motor.RE_TRIPLE = re.compile(
     rf"^\s*(\d+)\s*x\s*(\d+)\s*x\s*([\d,.]+)\s*({_UNITES_REGEX})\s*$", re.I)
+# "k" seul (sans le "g") accepté UNIQUEMENT dans motor.RE_DOUBLE (format bare 'N x QTY' du
+# Conditionnement, ex: '1x10k' pour '1x10kg') — jamais dans _UNITES_REGEX lui-même, qui est
+# aussi utilisé par des motifs qui scannent la DÉSIGNATION fournisseur (RE_LIBRE,
+# RE_QUANTITE_DESIGNATION) : ce même fichier LOIRET écrit des poids comme '3K1' (= 3,1 kg, 'K'
+# sert ici de séparateur décimal) ou '1K5'/'2K593' en Désignation fournisseur — y reconnaître
+# "k" comme une unité ferait lire "3K1" comme "3 kg" (en ignorant le "1" final), une fausse
+# lecture trouvée en validant (ligne 317, 'BRIE 24% LP 3K1', cassée par une première version de
+# cette règle qui ajoutait "k" à _UNITES_REGEX globalement). Demandé le 2026-12-01 (catalogue
+# n°98, fichier LOIRET ligne 263 : Conditionnement '1x10k', ratio Prix commande ÷ Prix
+# référence = 10.0, confirme exactement cette lecture).
+motor.FACTEUR_VERS_KG_OU_L["k"] = 1
 motor.RE_DOUBLE = re.compile(
-    rf"^\s*(\d+)\s*x\s*([\d,.]+)\s*({_UNITES_REGEX})\s*$", re.I)
+    rf"^\s*(\d+)\s*x\s*([\d,.]+)\s*({_UNITES_REGEX}|k)\s*$", re.I)
 motor.RE_LIBRE = re.compile(rf"([\d,.]+)\s*({_UNITES_REGEX})\b", re.I)
 # Comme RE_LIBRE, mais tolère un multiplicateur 'x' collé juste après l'unité, sans espace
 # ('1,2KGx6') — fréquent dans la Désignation fournisseur (texte libre), contrairement au
@@ -324,6 +335,18 @@ RE_CONTENANT_PUIS_MULT_SACHET = re.compile(
     rf"^\s*({_MOTS_REGEX})s?\s+(?:de|x)\s+(\d+)\s*(?:st|sachets?)\.?\s*x\s*([\d,.]+)\s*({_UNITES_REGEX})\s*$",
     re.I)
 
+# Même chose que RE_CONTENANT_PUIS_MULT_SACHET, mais généralisée à N'IMPORTE QUEL récipient
+# déjà reconnu (pas seulement 'st'/'sachet') au niveau intermédiaire — ex: 'CT X 3 BQ X 2 KG'
+# (un carton de 3 barquettes de 2 kg chacune, 6 kg au total). Le mot intermédiaire est capturé
+# (contrairement au cas trivial PC ci-dessous) mais PAS vérifié ici contre l'Unité de commande :
+# cette fonction ne renvoie que la quantité TOTALE (le récipient EXTÉRIEUR), la lecture
+# "sous-niveau" (si jamais l'Unité de commande nommait le récipient intermédiaire plutôt que
+# l'extérieur) n'est pas encore prise en charge, faute d'exemple réel l'exigeant à ce jour.
+# Demandé le 2026-12-01 (catalogue n°98, fichier LOIRET ligne 261).
+RE_CONTENANT_PUIS_MULT_SOUS_CONTENANT = re.compile(
+    rf"^\s*({_MOTS_REGEX})s?\s+(?:de|x)\s+(\d+)\s*(st|sachets?|{'|'.join(MOTS_CONTENANT)})s?\.?"
+    rf"\s*x\s*([\d,.]+)\s*({_UNITES_REGEX})\s*$", re.I)
+
 # Même chose que RE_CONTENANT_PUIS_MULT, mais avec le mot 'PC' (abréviation de "pièce") collé
 # entre le nombre de pièces et leur poids unitaire, SANS second 'x' ('CT X 160 PC 25 G' : un
 # carton de 160 pièces de 25g chacune, 4 kg au total) — format très fréquent dans un fichier réel
@@ -355,6 +378,20 @@ RE_CONTENANT_PUIS_MULT_PC = re.compile(
 RE_CONTENANT_TRIPLE_PUIS_MULT_PC = re.compile(
     rf"^\s*({_MOTS_REGEX})s?\s+x\s+1\s+[A-Za-zÀ-ÿ]+\s+x\s+(\d+)\s*pc\.?\s*([\d,.]+)\s*"
     rf"({_UNITES_REGEX})\s*(?:env(?:iron)?\.?)?\s*$", re.I)
+
+# Même format, mais avec un VRAI sous-compte au niveau intermédiaire (N1 > 1, pas seulement 1) —
+# ex: 'CT X 2 BQ X 25 PC 50 G' (carton de 2 barquettes de 25 pièces de 50g chacune, 2,5 kg au
+# total), 'CT X 4 ST X 50 PC 40 G' (carton de 4 sachets de 50 pièces de 40g chacune, 8 kg au
+# total). Contrairement au cas trivial ci-dessus, le niveau intermédiaire EST ici un vrai
+# récipient vendable à part (barquette/sachet) : le mot est donc capturé, pour permettre à la
+# logique appelante de distinguer trois lectures possibles du même prix de commande — à la
+# pièce individuelle, au sous-niveau (barquette/sachet), ou au récipient extérieur entier (voir
+# le bloc consommateur de determine_base_et_quantite()). Demandé le 2026-12-01 (catalogue n°98,
+# fichier LOIRET lignes 220/258 — jusqu'ici volontairement exclues de RE_CONTENANT_TRIPLE_PUIS_
+# MULT_PC ci-dessus, en l'absence de cette prise en charge dédiée).
+RE_CONTENANT_TRIPLE_PUIS_MULT_PC_SOUS_NIVEAU = re.compile(
+    rf"^\s*({_MOTS_REGEX})s?\s+x\s+(\d+)\s*(st|sachets?|{'|'.join(MOTS_CONTENANT)})s?\s+x\s+"
+    rf"(\d+)\s*pc\.?\s*([\d,.]+)\s*({_UNITES_REGEX})\s*(?:env(?:iron)?\.?)?\s*$", re.I)
 
 # Même chose que RE_CONTENANT_PUIS_MULT, mais dans l'ordre inverse — le poids D'UNE pièce
 # d'abord, puis le nombre de pièces collé en 'x<N>' ('COLIS 30 G X144' : 144 pièces de 30 g
@@ -704,6 +741,11 @@ def determine_base_et_quantite(conditionnement):
         mot_ext, n, qty, unite = m.groups()
         quantite = motor._nombre(qty) * motor.FACTEUR_VERS_KG_OU_L[unite.lower()] * int(n)
         return motor.base_depuis_unite(unite), quantite, motor.normalise_texte(mot_ext)
+    m = RE_CONTENANT_PUIS_MULT_SOUS_CONTENANT.match(conditionnement)
+    if m:
+        mot_ext, n, _mot_int, qty, unite = m.groups()
+        quantite = motor._nombre(qty) * motor.FACTEUR_VERS_KG_OU_L[unite.lower()] * int(n)
+        return motor.base_depuis_unite(unite), quantite, motor.normalise_texte(mot_ext)
     m = RE_CONTENANT_PUIS_MULT_PC.match(conditionnement)
     if m:
         mot_ext, n, qty, unite = m.groups()
@@ -718,6 +760,15 @@ def determine_base_et_quantite(conditionnement):
         # ('ct'/CARTON) — renvoyer mot_ext ferait renommer l'Unité de commande vers CARTON par
         # la logique générique plus bas, alors qu'elle est déjà correcte.
         return motor.base_depuis_unite(unite), quantite, None
+    m = RE_CONTENANT_TRIPLE_PUIS_MULT_PC_SOUS_NIVEAU.match(conditionnement)
+    if m:
+        mot_ext, n1, _mot_int, n2, qty, unite = m.groups()
+        quantite = motor._nombre(qty) * motor.FACTEUR_VERS_KG_OU_L[unite.lower()] * int(n2) * int(n1)
+        # 'mot' renvoyé ICI (contrairement au cas trivial ci-dessus) : le récipient extérieur
+        # reste une lecture valable du prix de commande (le total), à départager plus bas du
+        # sous-niveau/de la pièce individuelle via le mot intermédiaire capturé (voir le bloc
+        # consommateur de cette fonction, catalogue n°98).
+        return motor.base_depuis_unite(unite), quantite, motor.normalise_texte(mot_ext)
     m = motor.RE_CONTENANT_MULTIPLIE.match(conditionnement)
     if m and motor.normalise_texte(m.group(2)) != "piece":
         n, mot_ext, qty, unite = m.groups()
@@ -1269,6 +1320,22 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
                     f"{base_unite}.")
                 return r2
 
+            # Ni le nombre de pièces, ni le poids total ne confirment le ratio — mais si l'Unité
+            # de commande est déjà 'KG'/'L' (un choix métier valide : commander au poids plutôt
+            # qu'à la pièce), le ratio peut confirmer ce poids-là directement : M (prix au kg) ÷
+            # K (prix à la pièce) devrait valoir 1 ÷ poids_piece. Même famille que la règle n°95
+            # (moteur partagé), mais ici le Conditionnement EST reconnu par un motif strict (donc
+            # intercepté plus tôt, par piece_carton_candidats, avant que la règle n°95 ait sa
+            # chance) — un garde-fou séparé est nécessaire ici. Demandé le 2026-11-30 (catalogue
+            # n°97, fichier LOIRET ligne 237 : K=2,12€/pièce de 120g, L déjà 'KG', M=17,65€/kg —
+            # 1 ÷ 0,12 = 8,333, très proche du ratio observé 8,325, à 0,1% près).
+            base_cmd_norm = motor.normalise_texte(unite_cmd) if unite_cmd else None
+            if (base_cmd_norm == base_unite and poids_piece > 0
+                    and abs(ratio - (1 / poids_piece)) <= motor.TOLERANCE_RATIO * (1 / poids_piece)):
+                r3 = motor.Resultat()
+                r3.ratio_pc_deja_confirme = True
+                return r3
+
         if (mot_ext_imbrique and mot_piece not in ("piece", "pièce")
                 and candidat_ok is not None and candidat_ok == total_pieces):
             # Contenant à double imbrication confirmé par le ratio des prix (ex: "CARTON DE 8
@@ -1578,17 +1645,59 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
             # n°88), confirmé sans impact sur aucun autre format déjà pris en charge (aucune
             # ligne des 7 fichiers de référence, ni des autres formats du fichier LOIRET, n'a ce
             # mot comme Unité de commande ET un Conditionnement déjà reconnu).
+            # Catalogue n°98 (2026-12-01) : généralisation à DEUX autres formats, où le même
+            # "N" doit diviser `quantite` pour la même raison (le prix de commande ne couvre
+            # qu'UN sous-niveau, pas le récipient extérieur entier) :
+            #  - Conditionnement SANS aucun récipient nommé ('40X250G', juste un multiplicateur
+            #    nu — `mot` est alors None) : `quantite` ne peut venir que de motor.RE_DOUBLE,
+            #    seule source possible dans ce cas, donc N s'y retrouve directement.
+            #  - Format triple (RE_CONTENANT_TRIPLE_PUIS_MULT_PC_SOUS_NIVEAU, ex: 'CT X 4 ST X
+            #    50 PC 40 G') où l'Unité de commande ne nomme ni la pièce ni le récipient
+            #    extérieur, mais le NIVEAU INTERMÉDIAIRE lui-même (ex: déjà 'SACHET') : le prix
+            #    couvre alors ce sous-niveau (N1 sous-niveaux dans le récipient extérieur), pas
+            #    le total. `m_n_mode` retient laquelle de ces deux lectures a été retenue (sinon
+            #    None pour les formats déjà gérés avant cette règle) : les deux bypassent, plus
+            #    bas, le même renommage générique de l'Unité de commande vers le récipient
+            #    extérieur (déjà fait pour le format PC simple ci-dessous), qui serait erroné
+            #    ici puisque l'Unité de commande désigne déjà le bon niveau.
             m_n = None
-            if mot and motor.normalise_texte(unite_cmd) in ("unite", "unité", "pc", "piece", "pièce", "pce"):
+            m_n_mode = None
+            base_cmd_norm_precoce2 = motor.normalise_texte(unite_cmd) if unite_cmd else None
+            cmd_deja_a_la_piece = base_cmd_norm_precoce2 in (
+                "unite", "unité", "pc", "piece", "pièce", "pce")
+            if cmd_deja_a_la_piece and mot:
                 m_n = (motor.RE_CONTENANT_MULTIPLIE.match(conditionnement)
                        or RE_CONTENANT_PUIS_MULT_PC.match(conditionnement))
                 if m_n:
                     n_conteneurs = int(m_n.group(2) if m_n.re is RE_CONTENANT_PUIS_MULT_PC
                                         else m_n.group(1))
-                    if n_conteneurs > 0:
-                        quantite = quantite / n_conteneurs
-                    else:
-                        m_n = None
+                else:
+                    m_n = RE_CONTENANT_TRIPLE_PUIS_MULT_PC_SOUS_NIVEAU.match(conditionnement)
+                    if m_n:
+                        n_conteneurs = int(m_n.group(2)) * int(m_n.group(4))
+                        m_n_mode = "piece"
+            elif cmd_deja_a_la_piece and mot is None:
+                m_n = motor.RE_DOUBLE.match(conditionnement)
+                if m_n:
+                    n_conteneurs = int(m_n.group(1))
+            elif mot:
+                m_triple = RE_CONTENANT_TRIPLE_PUIS_MULT_PC_SOUS_NIVEAU.match(conditionnement)
+                if m_triple:
+                    mot_int_norm = motor.normalise_texte(m_triple.group(3))
+                    mot_int_canonique = "sachet" if mot_int_norm in ("st", "sts") else (
+                        mot_int_norm[:-1] if (mot_int_norm.endswith("s") and len(mot_int_norm) > 1)
+                        else mot_int_norm)
+                    l_du_sous_niveau = motor.CONTENANT_ABREGE.get(
+                        mot_int_canonique, mot_int_canonique.upper())
+                    if base_cmd_norm_precoce2 == motor.normalise_texte(l_du_sous_niveau):
+                        n_conteneurs = int(m_triple.group(2))
+                        m_n = m_triple
+                        m_n_mode = "sous_niveau"
+            if m_n:
+                if n_conteneurs > 0:
+                    quantite = quantite / n_conteneurs
+                else:
+                    m_n = None
             if quantite and quantite > 0:
                 r = motor.Resultat()
 
@@ -1639,7 +1748,8 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
                 # mêmes lignes 148/150/159... : "para isso estar certo a unite de referencia tem
                 # que ser por quilo"). Même logique que le cas "ratio ≈ 1" juste en dessous, qui
                 # ne force D vers 'PC' que si l'unité d'origine n'est pas déjà kg/L.
-                if (m_n is not None and m_n.re is RE_CONTENANT_PUIS_MULT_PC
+                if (m_n is not None
+                        and (m_n.re is RE_CONTENANT_PUIS_MULT_PC or m_n_mode is not None)
                         and abs(ratio_prix - quantite) <= tolerance_qte):
                     r = motor.Resultat()
                     # Protège contre reconsidere_contenant_texte_libre (dernier recours générique
@@ -1650,6 +1760,15 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
                     # ici est retrouvé une seconde fois par cette recherche libre, qui renomme
                     # alors l'Unité de commande vers 'CARTON' comme si de rien n'était).
                     r.ratio_pc_deja_confirme = True
+                    # Formulation adaptée à la lecture retenue : "pièce individuelle" (cas
+                    # d'origine + m_n_mode == "piece") ou "sous-niveau" (m_n_mode == "sous_niveau",
+                    # ex: un sachet parmi plusieurs dans le carton — catalogue n°98). Aucun
+                    # exemple réel connu à ce jour ne combine m_n_mode == "sous_niveau" avec une
+                    # Unité de référence pas déjà kg/L (toutes les lignes validées l'ont déjà) —
+                    # ce texte reste écrit correctement par anticipation, sans inventer de
+                    # comportement non testé par ailleurs.
+                    desc_niveau = ("ce sous-niveau du conditionnement" if m_n_mode == "sous_niveau"
+                                    else "d'UNE pièce")
                     if base_ref_norm_precoce not in ("kg", "l", "litre"):
                         r.nouveau_d = "PC"
                         if base_ref_norm_precoce not in ("pc", "pièce", "piece", "unite", "unité"):
@@ -1657,9 +1776,9 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
                             r.commentaire_d = (
                                 f"Unité de référence changée de '{unite_ref}' vers 'PC' : le "
                                 f"ratio Prix commande ÷ Prix référence ({prix_cmd} ÷ {prix_ref} = "
-                                f"{round(ratio_prix, 3)}) correspond au poids d'UNE pièce du "
+                                f"{round(ratio_prix, 3)}) correspond au poids {desc_niveau} du "
                                 f"conditionnement ('{conditionnement}'), pas au poids total du "
-                                f"récipient entier — le produit est vendu/payé à la pièce.")
+                                f"récipient entier — le produit est vendu/payé par ce niveau.")
                         # Poids à l'unité de référence (E) : ne concerne que les unités comptées
                         # (D devenu 'PC' ci-dessus) — jamais une unité déjà au poids/volume (D
                         # resté 'KG'/'L'), où cette colonne n'a pas de sens (voir
@@ -1670,7 +1789,7 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
                                 f"Poids à l'unité de référence renseigné à {round(quantite, 3)} "
                                 f"{base} d'après le conditionnement ('{conditionnement}') : le "
                                 f"ratio Prix commande ÷ Prix référence ({prix_cmd} ÷ {prix_ref} = "
-                                f"{round(ratio_prix, 3)}) confirme ce poids pour UNE pièce.")
+                                f"{round(ratio_prix, 3)}) confirme ce poids pour {desc_niveau}.")
                     return r
 
                 # Ratio ≈ 1 (prix de commande = prix de référence) avec une unité de référence
@@ -1825,6 +1944,18 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
                     tolerance_sous = max(0.05, motor.TOLERANCE_RATIO * quantite_sous)
                     if (abs(quantite_sous - quantite) > tolerance_qte
                             and abs(ratio_prix - quantite_sous) <= tolerance_sous):
+                        # Cas particulier : RE_CONTENANT_PUIS_MULT_SACHET nomme TOUJOURS
+                        # explicitement 'st'/'sachet(s)' au niveau intermédiaire (le mot est fixé
+                        # dans le motif lui-même, voir sa définition) — contrairement au cas
+                        # générique ci-dessus (RE_CONTENANT_PUIS_MULT, où seule la QUANTITÉ du
+                        # sous-niveau est connue, jamais son nom), une Unité de commande déjà
+                        # 'SACHET'/'ST' confirme ici TOTALEMENT cette lecture, rien à vérifier
+                        # davantage. Demandé le 2026-12-01 (catalogue n°98, fichier LOIRET ligne
+                        # 252 : "ct x 2 st x 2.5 kg", Unité de commande déjà 'SACHET').
+                        if (m_sous_niveau.re is RE_CONTENANT_PUIS_MULT_SACHET
+                                and motor.normalise_texte(unite_cmd) in ("sachet", "st")):
+                            r.ratio_pc_deja_confirme = True
+                            return r
                         r.couleur_l = motor.COULEUR_A_VERIFIER
                         r.commentaire_l = (
                             f"Prix déjà cohérent (ratio Prix commande ÷ Prix référence = "

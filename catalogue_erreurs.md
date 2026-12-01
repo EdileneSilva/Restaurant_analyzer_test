@@ -102,6 +102,8 @@ confirmés dans `pret_pour_audit/`), gravité pressentie, et si une règle exist
 - 94. Conditionnement à triple imbrication avec un niveau intermédiaire trivial (compte = 1) jamais reconnu : 'CT X 1 PL X 54 PC 12 G ENV.' ignorait le multiplicateur, signalant un faux écart de prix
 - 95. Moteur partagé : Unité de référence 'PC'/'unité' silencieusement convertie en 'KG' même quand l'Unité de commande était déjà 'KG' et déjà cohérente avec le prix via le poids d'une pièce
 - 96. La vérification finale (Unité de commande vs mot de récipient dans la Désignation) ajoutait un avertissement même quand le Conditionnement et le prix avaient déjà confirmé l'Unité de commande
+- 97. Unité de référence 'PC' + Unité de commande déjà 'KG' signalée à tort comme incohérente, alors que le ratio confirme exactement le prix au kg via le poids d'une pièce (même famille que la règle n°95, mais pour un Conditionnement reconnu par un motif strict)
+- 98. Prix de commande couvrant un SOUS-niveau du conditionnement (une pièce individuelle, un sachet/barquette intermédiaire, ou un format "NxQTÉ" sans récipient nommé) signalé à tort comme incohérent, alors qu'il correspondait déjà exactement à ce sous-niveau — plusieurs formats de Conditionnement jamais reconnus ou mal interprétés
 
 **En ajoutant une règle n°82+ : ajouter aussi une ligne ici**, dans l'ordre numérique, sinon
 l'index devient faux et inutile.
@@ -2617,3 +2619,133 @@ Dans les 4 cas, la valeur finale (Unité de commande) est déjà correcte, confi
 aucune n'est une incohérence réelle, seule la formulation du commentaire est moins soignée qu'un
 motif reconnu proprement. Non corrigé ici (purement cosmétique, pas une erreur de valeur) — à
 reprendre séparément si demandé.
+
+### 97. Unité de référence 'PC' + Unité de commande déjà 'KG' signalée à tort comme incohérente, alors que le ratio confirme exactement le prix au kg via le poids d'une pièce (même famille que la règle n°95, mais pour un Conditionnement reconnu par un motif strict)
+
+Signalé par l'utilisatrice le 2026-11-30, fichier LOIRET ligne 237 : "Galette sarrasin jambon
+fromage 120g", Unité de référence 'PC', Prix de référence 2,12€ (par pièce), Poids à l'unité de
+référence déjà rempli à 0,12 kg, Unité de commande déjà 'KG', Prix de commande 17,65€/kg. Message
+exact de l'utilisatrice : "o preço da peça é 2.12 e isso equivale a 120g, logo o valor do quilo
+esta certo, se isso é como queremos não sei, mas errado não está" — 2,12 ÷ 0,12 = 17,667€/kg,
+cohérent à 0,1% près avec les 17,65€ déjà écrits. Le moteur signalait pourtant une incohérence et
+renommait l'Unité de commande vers 'CARTON'.
+
+Cause : même famille que la règle n°95 (prix au kg confirmé par l'inverse du poids d'une pièce),
+mais ici le Conditionnement ("ct x 20 pc 120 g") EST reconnu par un motif strict
+(`RE_CONTENANT_PUIS_MULT_PC`) — la ligne est donc interceptée plus tôt, par
+`piece_carton_candidats` (dans `audit_general.py`/`audit_general_commentaires.py`), AVANT de
+jamais atteindre le moteur partagé où la règle n°95 a été corrigée. La logique de
+`piece_carton_candidats` ne savait tester le ratio que contre deux lectures : le nombre de pièces,
+ou le poids TOTAL du conditionnement (règle existante) — jamais contre l'inverse du poids d'UNE
+pièce, pertinent uniquement quand l'Unité de commande est déjà 'KG'/'L'.
+
+Corrigé en ajoutant un 3e test, au même endroit que celui du poids total : si l'Unité de commande
+est déjà 'KG'/'L' (même base que le poids trouvé) ET que le ratio correspond à 1 ÷ poids_piece
+(à la tolérance standard près), rien n'est changé ni signalé — le signal `ratio_pc_deja_confirme`
+(règle n°96) est posé pour que la vérification finale ne rajoute pas non plus d'avertissement.
+Décision métier explicitement laissée ouverte (comme pour la règle n°87, BIDON/SACHET) : ce
+correctif n'affirme PAS que 'KG' est le "bon" choix définitif, seulement qu'il n'est pas faux —
+la question de savoir si l'Unité de commande devrait un jour devenir 'PC' reste en attente d'une
+décision métier externe.
+
+Validé : diff cellule à cellule avant/après sur les 7 fichiers réels de `pret_pour_audit/` + le
+fichier réel LOIRET complet, les deux moteurs séparément — **aucune des 7 fichiers de référence
+ne change**. Sur LOIRET : seule la ligne 237 change (4 cellules au total, 2 par moteur) — l'Unité
+de commande revient de 'CARTON' (forcé à tort) à 'KG' (son origine, déjà correcte), le
+signalement sur le Prix de commande disparaît. Aucune autre ligne touchée : ce motif précis
+(Conditionnement reconnu + Unité de commande déjà kg/L cohérente avec l'inverse du poids d'une
+pièce) n'existe nulle part ailleurs dans les 8 fichiers testés. Les 3 suites de non-régression
+passent sans changement de total. Docker reconstruit, HTTP 200 vérifié.
+
+### 98. Prix de commande couvrant un SOUS-niveau du conditionnement (une pièce individuelle, un sachet/barquette intermédiaire, ou un format "NxQTÉ" sans récipient nommé) signalé à tort comme incohérent, alors qu'il correspondait déjà exactement à ce sous-niveau — plusieurs formats de Conditionnement jamais reconnus ou mal interprétés
+
+Signalé par l'utilisatrice le 2026-12-01, fichier LOIRET, plusieurs lignes à la fois : "na linha
+252 o valor equivale a 2,5kg que é justamente o st ou seja sachet, Linha 258 tambem é o preço do
+sachet 50 pc 40g ou seja 50 peças de 40g, totalizando 2kg, precisamente o ratio encontrado, 261 o
+ratio corresponde exatamente ao carton ou seja 3 * 2kg, linha 263 o ratio é 10, a unica coisa é que
+esta 10k, acho que aqui poderia ser corrigido automaticamente para 10kg, e tudo bem o C ser
+sinalizado pois nao tem em lugar nenhum, a mensagem nas linhas 264-266 e 268 com o conditionnement
+nao deveriam aparecer, pois acho que tenho que tirar por enquanto a obrigaçao do preço de commande
+significar o todo, nesse caso ele diz a piece que é o que esta em gramas, entao parece ok, a
+mensagem deveria ser se nao parte nem com a parte ou com o todo, e omesmo esta acontecendo em 267,
+mas aqui a mensagem nao esta em condicionnement mas no preço, mas é a mesma coisa". Demande
+explicite de principe, généralisée à tout le fichier : **le Prix de commande n'est plus supposé
+représenter obligatoirement le conditionnement ENTIER** — il peut tout aussi bien représenter une
+seule pièce, ou un sous-niveau intermédiaire (sachet/barquette), et un signalement n'est justifié
+que si le ratio ne correspond NI à la pièce, NI au sous-niveau, NI au total.
+
+Quatre causes racines distinctes, derrière les mêmes symptômes :
+
+1. **Format "NxQTÉ" sans aucun récipient nommé** (ex: '40x250g', '6x2kg') : `determine_base_et_
+   quantite()` renvoyait bien la quantité TOTALE (via `motor.RE_DOUBLE`), mais rien ne testait
+   ensuite si l'Unité de commande désignait en réalité une seule pièce (déjà 'PCE'/'PC'/'PIECE'/
+   'UNITE') — le garde-fou existant qui divise `quantite` par N dans ce cas (catalogue n°88/90)
+   exigeait un `mot` (récipient nommé) non vide, absent par construction dans ce format. Rows
+   264-268 du fichier LOIRET (+ ~30 autres lignes de la même section beurre/fromage une fois le
+   correctif généralisé, ex. lignes 299-429).
+2. **Triple imbrication avec un VRAI sous-compte au niveau intermédiaire** (N1 > 1, ex: 'CT X 4 ST
+   X 50 PC 40 G', 'CT X 2 BQ X 25 PC 50 G') : volontairement EXCLUE de `RE_CONTENANT_TRIPLE_PUIS_
+   MULT_PC` (règle n°94, qui n'accepte que N1 = 1) faute, à l'époque, d'une prise en charge dédiée
+   — ces lignes (220, 258) tombaient dans le repli en texte libre `reconsidere_prix_inexplique`,
+   qui ne retenait que le poids d'UNE pièce (ex: 40g) comme s'il s'agissait du total, ratant la
+   bonne lecture (50 pièces × 40g = 2kg par sachet, confirmé par le ratio).
+3. **Sous-niveau nommé explicitement 'sachet'/'st' dans le motif lui-même**
+   (`RE_CONTENANT_PUIS_MULT_SACHET`, ex: 'ct x 2 st x 2.5 kg') : déjà détecté comme plausible
+   (catalogue antérieur), mais seulement signalé "à vérifier" — alors que le mot sous-jacent EST
+   toujours 'sachet' par construction du motif, une Unité de commande déjà 'SACHET'/'ST' le
+   confirme donc TOTALEMENT, sans ambiguïté réelle (ligne 252).
+4. **Format bare "NxQTÉ" avec un "k" sans le "g"** (faute de frappe, ex: '1x10k' pour '1x10kg',
+   ligne 263) : "k" seul n'était reconnu par aucun motif de quantité (`_UNITES_REGEX` ne connaît
+   que "kg"/"kilo"/"g"/etc.), donc tout le Conditionnement restait non reconnu malgré un ratio
+   (10.0) qui confirmait exactement cette lecture.
+5. **Double imbrication avec un récipient intermédiaire autre que 'sachet'** (ex: 'CT X 3 BQ X 2
+   KG' — un carton de 3 barquettes de 2 kg chacune) : `RE_CONTENANT_PUIS_MULT_SACHET` n'acceptait
+   que 'st'/'sachet(s)' à cette position, aucun motif ne reconnaissait les AUTRES récipients
+   (barquette, pot, etc.) dans ce rôle — le Conditionnement restait non reconnu, tombant dans le
+   même repli en texte libre défaillant que la cause 2 (ligne 261).
+
+Corrections apportées, dans `audit_general.py` ET `audit_general_commentaires.py` :
+
+- Nouveau motif `RE_CONTENANT_PUIS_MULT_SOUS_CONTENANT` : généralise `RE_CONTENANT_PUIS_MULT_
+  SACHET` à N'IMPORTE QUEL récipient déjà connu (pas seulement 'st'/'sachet') au niveau
+  intermédiaire — couvre la cause 5.
+- Nouveau motif `RE_CONTENANT_TRIPLE_PUIS_MULT_PC_SOUS_NIVEAU` : même format que `RE_CONTENANT_
+  TRIPLE_PUIS_MULT_PC` (règle n°94), mais avec N1 > 1 ET le mot intermédiaire capturé (pas
+  ignoré) — couvre la cause 2.
+- `determine_base_et_quantite()` enregistre ces deux nouveaux motifs (quantité TOTALE renvoyée,
+  comme les motifs existants).
+- Logique consommatrice (le bloc principal de `determine_base_et_quantite`) généralisée à trois
+  lectures possibles du même ratio, chacune bypassant silencieusement le renommage générique de
+  l'Unité de commande (qui serait trompeur dans les deux derniers cas) :
+  - **Pièce individuelle** : Unité de commande déjà 'PCE'/'PC'/'PIECE'/'UNITE' — `quantite` est
+    divisée par le nombre total de pièces (N, ou N1×N2 pour le format triple), que le
+    Conditionnement nomme ou non un récipient extérieur (couvre les causes 1 et 2).
+  - **Sous-niveau intermédiaire** : Unité de commande déjà égale au mot intermédiaire capturé
+    (ex: 'SACHET') — `quantite` divisée par N1 seulement (couvre la cause 2, lecture alternative).
+  - **Récipient extérieur entier** : inchangé (comportement par défaut), désormais aussi
+    atteignable pour la cause 5 une fois le Conditionnement reconnu.
+- Cas 'sachet' déjà nommé explicitement dans le motif (cause 3) : l'ancien signalement "à
+  vérifier" devient une confirmation silencieuse quand l'Unité de commande est déjà 'SACHET'/
+  'ST'.
+- "k" (sans "g") accepté comme synonyme de "kg", mais **UNIQUEMENT** dans `motor.RE_DOUBLE`
+  (format bare 'NxQTÉ' du Conditionnement) — PAS dans `_UNITES_REGEX` lui-même, qui est partagé
+  avec des motifs scannant la DÉSIGNATION fournisseur (`RE_LIBRE`, `RE_QUANTITE_DESIGNATION`) :
+  ce même fichier LOIRET y écrit des poids comme '3K1' (= 3,1 kg, 'K' sert de séparateur
+  décimal, pas d'unité) — une première version de ce correctif, qui ajoutait "k" partout,
+  cassait la ligne 317 ('BRIE 24% LP 3K1', lu à tort comme "3 kg" au lieu de 3,1 kg) ; trouvé en
+  validant, corrigé en restreignant "k" au seul `motor.RE_DOUBLE`.
+
+Décision explicite de l'utilisatrice, à respecter telle quelle : le Prix de commande n'a plus À
+représenter obligatoirement le conditionnement entier — un signalement ne reste justifié que si
+AUCUNE des trois lectures (pièce, sous-niveau, total) ne colle au ratio observé.
+
+Validé : avant/après cellule à cellule sur les 7 fichiers réels de `pret_pour_audit/` + le fichier
+réel LOIRET complet, les deux moteurs séparément — **aucun des 7 fichiers de référence ne
+change** (totaux inchangés dans les deux fichiers de test). Sur LOIRET : 40 lignes affectées (81
+cellules au total dans les deux moteurs), **toutes** des faux signalements qui disparaissent
+(confirmé ligne par ligne : le ratio recalculé correspond exactement, à la tolérance standard
+près, à la lecture retenue) — zéro nouveau signalement introduit. Seule exception cosmétique :
+ligne 261, Unité de commande uniformisée en silence de 'C' vers 'CARTON' (abréviation déjà
+reconnue, comportement établi — catalogue n°83/84 — désormais atteint pour cette ligne une fois
+son Conditionnement reconnu). Les 3 suites de non-régression passent sans changement de total.
+Docker reconstruit, HTTP 200 vérifié.
