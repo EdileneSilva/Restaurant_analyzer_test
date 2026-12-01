@@ -93,17 +93,16 @@ fichiers_deposes = st.file_uploader(
 )
 
 st.caption(
-    "Deux façons d'auditer, au choix : **« complet »** corrige directement une petite liste de "
-    "détails mécaniques (Bio, Label, numéro de Lot, synonymes d'unité...) et surligne/commente "
-    "tout le reste ; **« commentaires seulement »** ne corrige quasiment rien — tout est "
-    "surligné/commenté en langage courant, à valider par une personne."
+    "Mode « commentaires seulement » : rien n'est corrigé automatiquement (sauf une petite "
+    "liste de détails mécaniques — Bio, Label, numéro de Lot, synonymes d'unité...) — tout le "
+    "reste est surligné/commenté en langage courant, à valider par une personne. Le mode "
+    "« complet » (corrections directes) est temporairement retiré de cette interface, tant que "
+    "les nouvelles règles de cohérence ne sont pas toutes validées sur des fichiers réels — le "
+    "code reste disponible (`audit_general.py`), simplement non branché ici pour l'instant."
 )
-col_btn_complet, col_btn_commentaires = st.columns(2)
-lancer_complet = col_btn_complet.button(
-    "Lancer l'audit complet (avec corrections)", type="primary", disabled=not fichiers_deposes
-)
-lancer_commentaires = col_btn_commentaires.button(
-    "Lancer l'audit (commentaires seulement)", disabled=not fichiers_deposes
+lancer_complet = False
+lancer_commentaires = st.button(
+    "Lancer l'audit (commentaires seulement)", type="primary", disabled=not fichiers_deposes
 )
 
 if (lancer_complet or lancer_commentaires) and fichiers_deposes:
