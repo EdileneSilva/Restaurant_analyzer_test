@@ -628,6 +628,13 @@ RE_PIECES_NX_M_SANS_CONTENANT = re.compile(
 RE_CONTENANT_UNIQUE_SANS_POIDS = re.compile(
     rf"^\s*(\d+)\s*x\s*(\d+)\s*({'|'.join(MOTS_CONTENANT)})s?\s*$", re.I)
 
+# "N1 LOTS x N2 PIECES" collé (ex: '12lotsx4pièces', sans le moindre espace entre le nombre et
+# 'lots') : contrairement à "N x 1 LOT" (catalogue n°101, où la taille du lot est cachée dans la
+# Désignation), ici les DEUX nombres sont déjà dans le Conditionnement lui-même — N1 et N2 sont
+# directement exploitables comme candidats. Demandé le 2026-12-01 (catalogue n°102, fichier
+# LOIRET ligne 422).
+RE_LOT_X_PIECES = re.compile(rf"^\s*(\d+)\s*lots?\s*x\s*(\d+)\s*pi[eè]ces?\s*$", re.I)
+
 # "COLIS DE 12 BARQUETTES", "COLIS DE 12 BOTTES" : récipient extérieur contenant N récipients
 # nommés (pas littéralement "pièces"), sans aucun poids donné. Le récipient intérieur EST la
 # pièce vendue (comme 'sachet' dans 'CARTON 14 SACHETS DE 350 GR'), le récipient extérieur est
@@ -739,6 +746,14 @@ def piece_carton_candidats(unite_ref, conditionnement):
     if m:
         n1, n2, mot = int(m.group(1)), int(m.group(2)), m.group(3)
         return [n1, n2, n1 * n2], motor.normalise_texte(mot), None, None, None, None
+    # "N1 LOTS x N2 PIECES" collé, les deux nombres déjà dans le Conditionnement (voir
+    # RE_LOT_X_PIECES) : contrairement à "N x 1 LOT", la taille du lot (N2) n'a pas besoin
+    # d'être cherchée dans la Désignation, elle est directement candidate. Demandé le
+    # 2026-12-01 (catalogue n°102, fichier LOIRET ligne 422).
+    m = RE_LOT_X_PIECES.match(conditionnement)
+    if m:
+        n1, n2 = int(m.group(1)), int(m.group(2))
+        return [n1, n2, n1 * n2], None, None, None, None, None
     # Récipient extérieur contenant N récipients intérieurs NOMMÉS ('CARTON DE 12 PLAQUES',
     # 'COLIS DE 12 BARQUETTES') : vérifié AVANT RE_CONTENANT_PIECES_SEULEMENT ci-dessous,
     # devenu généraliste (n'importe quel mot de comptage final) — sinon ce motif plus
@@ -1393,6 +1408,37 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
         r.ratio_pc_deja_confirme = True
         return r
 
+    # Même motif bare "N1 x N2 <récipient>", mais avec l'Unité de référence DÉJÀ kg/L (pas le
+    # récipient lui-même — ce cas-là est traité juste au-dessus) et un Poids à l'unité de
+    # référence (E) déjà rempli : si le ratio Prix commande ÷ Prix référence confirme ce poids
+    # (le prix de commande couvre le récipient entier décrit), D/K restent inchangés (déjà
+    # cohérents), seule l'Unité de commande est précisée vers le nom du récipient si elle ne le
+    # nomme pas déjà. Demandé le 2026-12-01 (catalogue n°102, fichier LOIRET ligne 423 :
+    # Conditionnement '1x1seau', D déjà 'KG', E=5 kg confirmé par la Désignation fournisseur
+    # ('...5K'), Unité de commande 'PCE' — devrait être 'SEAU').
+    if (m_contenant_unique and prix_ref and prix_cmd and poids_ref
+            and motor.normalise_texte(unite_ref) in ("kg", "l", "litre")):
+        try:
+            poids_ref_num = float(str(poids_ref).replace(",", "."))
+        except (TypeError, ValueError):
+            poids_ref_num = 0
+        if poids_ref_num > 0 and abs(prix_cmd / prix_ref - poids_ref_num) <= motor.TOLERANCE_RATIO * poids_ref_num:
+            r = motor.Resultat()
+            mot = m_contenant_unique.group(3)
+            l_novo = motor.CONTENANT_ABREGE.get(motor.normalise_texte(mot), mot.upper())
+            if motor.normalise_texte(l_novo) != motor.normalise_texte(unite_cmd):
+                r.nouveau_l = l_novo
+                if abrege_deja_ecrit_resolu(motor.normalise_texte(unite_cmd)) != l_novo:
+                    r.couleur_l = motor.COULEUR_UNITE_TRANSFORMEE
+                    r.commentaire_l = (
+                        f"Unité de commande changée en '{l_novo}' : le conditionnement "
+                        f"('{conditionnement}') nomme ce récipient, et le ratio Prix commande ÷ "
+                        f"Prix référence ({prix_cmd} ÷ {prix_ref} = "
+                        f"{round(prix_cmd / prix_ref, 3)}) confirme exactement son poids déjà "
+                        f"connu ({poids_ref_num} {unite_ref}).")
+            r.ratio_pc_deja_confirme = True
+            return r
+
     resultat_pieces = piece_carton_candidats(unite_ref, conditionnement)
     if resultat_pieces and prix_ref and prix_cmd:
         candidats_pieces, mot_piece, poids_piece, base_unite, mot_ext_imbrique, nb_pieces_internes = resultat_pieces
@@ -1442,6 +1488,16 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
                     total_pieces = total_pieces_etendu
                     candidat_ok = total_pieces_etendu
                     candidats_pieces = [c * taille_lot for c in candidats_pieces]
+                elif abs(ratio - taille_lot) <= motor.TOLERANCE_RATIO * taille_lot:
+                    # Le Prix de commande ne couvre qu'UN seul lot (confirmé par le ratio), pas
+                    # tous les lots du conditionnement — le total "vrai" (N1 × taille_lot) sert
+                    # toujours de référence pour reconnaître qu'il s'agit d'un SOUS-groupe (voir
+                    # la branche candidat_ok != total_pieces plus bas, qui explique déjà bien ce
+                    # cas : "le prix semble être au prix du sous-lot, pas à la pièce"). Demandé
+                    # le 2026-12-01 (catalogue n°102, fichier LOIRET lignes 422/426 : ratio = 4 =
+                    # taille du lot trouvée dans la Désignation fournisseur, pas 12 × 4 = 48).
+                    total_pieces = total_pieces_etendu
+                    candidat_ok = taille_lot
                 break
 
         # Le ratio ne confirme aucun nombre de pièces, mais le poids d'une pièce est connu —
@@ -1847,6 +1903,16 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
                     f"pas au nombre total de pièces ({total_pieces}). Le prix de référence "
                     f"semble être au prix du sous-lot de {candidat_ok}, pas à la pièce "
                     "individuelle — à vérifier.")
+                # Signalement DUPLIQUÉ sur M (toujours affiché, jamais filtré par
+                # audite_fournisseur) : le signalement ci-dessus sur D n'est affiché QUE si D
+                # change réellement de texte (ex: unite_ref était 'unité' -> 'PC' changerait le
+                # texte) — or ici, unite_ref est déjà littéralement 'PC'/'pièce'/'unité', donc D
+                # ne change jamais et le signalement restait invisible malgré couleur_d/
+                # commentaire_d posés (catalogue_erreurs.md n°102, fichier LOIRET lignes
+                # 422/426 : conditionnement donnant un sous-groupe découvert seulement via la
+                # Désignation fournisseur, cf. "lot caché").
+                r.couleur_m = motor.COULEUR_RATIO_SUSPECT
+                r.commentaire_m = r.commentaire_d
         return r  # cohérent (ou signalé ci-dessus) — le poids par pièce n'est pas utilisé
 
     # Unité de référence en kg/L (ou nommant elle-même un récipient, ex: 'seau', 'barquette')

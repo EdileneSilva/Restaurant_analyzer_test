@@ -107,6 +107,7 @@ confirmés dans `pret_pour_audit/`), gravité pressentie, et si une règle exist
 - 99. "- PRECO Nj" (délai de livraison) cassait silencieusement ~168 lignes du fichier LOIRET ; formats "N1xN2<comptage>"/"NxN2<contenant>" sans récipient nommé jamais reconnus ; Unité de référence à la pièce déjà cohérente via son poids forcée à tort vers KG
 - 100. Moteur partagé : Unité de référence et Unité de commande physiquement incompatibles (kg vs L) — le côté déjà correct était coloré/commenté comme "uniformisé" même quand il n'avait pas changé
 - 101. Deux formats "NxN2<mot>" supplémentaires jamais reconnus : récipient CONNU avec Unité de référence déjà 'PC' (ratio = N1×N2) ; "lot" dont la taille n'est écrite que dans la Désignation fournisseur
+- 102. Ratio non confirmé par aucun format reconnu : message prudent avec suggestion plutôt que forcer la conversion vers KG ; Unité de commande déjà kg/L reconnue, seul le nom du récipient manquait ; conditionnement "NlotsxMpièces" collé jamais reconnu ; ratio confirmant un SOUS-groupe restait invisible quand l'Unité de référence était déjà 'PC'
 
 **En ajoutant une règle n°82+ : ajouter aussi une ligne ici**, dans l'ordre numérique, sinon
 l'index devient faux et inutile.
@@ -3029,3 +3030,67 @@ moteurs séparément. **Aucun changement sur les 7 fichiers de référence** (li
 IMPORT_MARCHE toujours signalée, comme voulu). Sur LOIRET : 18 cellules changées — les 18
 lignes "récipient connu" n'affichent plus aucun signalement sur l'Unité de commande. Les 3
 suites de non-régression passent. Docker reconstruit, HTTP 200 vérifié.
+
+### 102. Ratio non confirmé par aucun format reconnu : message prudent avec suggestion plutôt que forcer la conversion vers KG ; Unité de commande déjà kg/L reconnue, seul le nom du récipient manquait ; conditionnement "NlotsxMpièces" collé jamais reconnu ; ratio confirmant un SOUS-groupe restait invisible quand l'Unité de référence était déjà 'PC'
+
+Demandé le 2026-12-01, fichier LOIRET, 5 cas distincts observés par l'utilisatrice sur les
+lignes 402/403, 422, 423 et 426 :
+
+**a) Lignes 402/403/889/897 — ratio entier propre, mais rien (Conditionnement vide ou non
+reconnu, Désignation muette) ne confirme NI n'infirme à quoi il correspond.** Exemple ligne 402 :
+Unité de référence 'PC', Poids = 0,1 kg, Conditionnement vide, Désignation "Riz au lait... 100g",
+Prix réf = 0,24€, Prix cmd = 2,88€ (ratio = 12,0). L'ancien code (branche `ur in ("unite",
+"piece")` du moteur partagé, `first_scripts/first_attempt_v2_prototype.py`) forçait
+silencieusement l'Unité de référence vers 'KG' dès qu'un ratio entier propre était trouvé — alors
+que rien ne dit si ce "12" correspond à 12 pièces, et pas par exemple à un format de
+conditionnement non reconnu. Demande explicite : "não achou nada em nenhum lugar que justifique
+o ratio, somente coloque no preço de commande que não é possível saber exatamente ao que o preço
+corresponde, e talvez coloque algo como 'provavelmente 12 pieces'". Corrigé en ajoutant, avant le
+forçage KG existant, un nouveau cas qui laisse D intact et pose sur M (toujours affiché, jamais
+filtré) un message prudent avec suggestion ("suggère probablement N pièces", ou "N kg" si
+l'Unité de référence était déjà en kg/L) au lieu de modifier quoi que ce soit automatiquement.
+
+**b) Ligne 423 — Unité de référence déjà correctement en KG, seul le nom du récipient en Unité
+de commande manquait.** Conditionnement "1x1seau", Poids = 5 kg (déjà rempli), Prix réf =
+2,895€, Prix cmd = 14,475€ (ratio = 5,0, confirme exactement le poids déjà connu). Unité de
+commande = 'PCE' au lieu de 'SEAU'. L'ancien code ne traitait ce cas qu'en kg/L non reconnu
+(générait un message "le prix de référence était en fait pour 5 kg" trompeur, puisque le poids
+EST déjà correct). Ajouté dans `audit_general.py`/`audit_general_commentaires.py` (juste après le
+cas "récipient unique sans poids" existant) un contrôle dédié : quand l'Unité de référence est
+déjà kg/L, le Conditionnement nomme un récipient unique ("N1xN2<récipient>") et le ratio confirme
+exactement le poids déjà rempli, l'Unité de commande est renommée vers ce récipient ('SEAU'),
+rien d'autre n'est touché.
+
+**c) Ligne 422 — format "NlotsxMpièces" collé (ex: "12lotsx4pièces") jamais reconnu.** Même
+famille que la règle n°101 ("lot" dont la taille est cachée dans la Désignation fournisseur),
+mais ici les DEUX nombres sont donnés directement dans le Conditionnement, sans qu'il faille
+chercher dans la désignation. Nouveau regex `RE_LOT_X_PIECES` enregistré dans
+`piece_carton_candidats`, donnant directement `[N1, N2, N1×N2]` — le ratio (4,0) est alors
+reconnu comme le SOUS-groupe "N2" (4 pièces par lot), pas le total (48).
+
+**d) Lignes 426 (+ 410/412 de la même famille, découvertes en validant) — même format "lot
+caché" que la règle n°101, mais le ratio ne confirme que la TAILLE DU LOT seule, pas
+Total_pieces × taille_lot.** Conditionnement "12x1lot", taille de lot (4) trouvée uniquement
+dans la Désignation fournisseur ("115GX4"). L'ancienne recherche "lot caché" ne testait que
+`ratio ≈ N1 × taille_lot` (48) ; étendue avec un `elif ratio ≈ taille_lot` (4 seul) qui route
+vers la branche "SOUS-groupe" existante.
+
+**Régression trouvée en validant (avant/après cellule à cellule) :** le signalement
+"SOUS-groupe" (texte "le ratio... correspond à un SOUS-groupe... pas au nombre total") existe
+depuis une règle antérieure et est posé sur `commentaire_d`/`couleur_d` — mais `audite_fournisseur`
+n'affiche ce signalement QUE si D change réellement de texte (`d_differe`, pour éviter de marquer
+une cellule qui n'a pas bougé). Or quand l'Unité de référence est déjà littéralement 'PC' (le cas
+le plus courant), D ne change jamais — le signalement restait donc **invisible**, y compris pour
+un cas PRÉEXISTANT retrouvé dans un fichier de référence réel (groupement 1, ligne 564 : "CARTON
+DE 3 X 18 PIECES", ratio = 3, jamais affiché avant ce correctif). Corrigé en dupliquant ce
+signalement sur `commentaire_m`/`couleur_m` (toujours affiché, jamais filtré par `d_differe`),
+en plus de `commentaire_d` (qui reste affiché quand D change réellement).
+
+Validé : appel direct de `traite_ligne_etendue` sur les 9 lignes réelles concernées (402, 403,
+410, 412, 422, 423, 426, 889, 897) avec les valeurs exactes lues dans le fichier LOIRET —
+comportement conforme à la demande dans chaque cas. Avant/après cellule à cellule sur les 7
+fichiers réels + LOIRET, les deux moteurs séparément : **1 cellule affectée sur les fichiers de
+référence** (groupement 1, ligne 564 — signalement préexistant rendu visible, voir ci-dessus,
+TOTAUX mis à jour (173, 799) → (174, 800) / 756 → 757) ; sur LOIRET, 58 cellules changées
+(complet + commentaires), conformes aux 4 cas (a-d) décrits ci-dessus. Les 3 suites de
+non-régression passent. Docker reconstruit, HTTP 200 vérifié.

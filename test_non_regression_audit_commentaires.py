@@ -24,7 +24,9 @@ import audit_general_commentaires as audit
 DOSSIER_REFERENCE = audit.DOSSIER_ENTREE
 
 TOTAUX_CELLULES = {
-    "2026 09 22 Base article groupement 1.xlsx": 756,
+    # 756 -> 757 le 2026-12-01 — moteur partagé, même raison que test_non_regression_audit_
+    # general.py (TOTAUX) : règle n°102, signalement "SOUS-groupe" désormais dupliqué sur M.
+    "2026 09 22 Base article groupement 1.xlsx": 757,
     # 827 -> 820 le 2026-11-30 — voir règle n°91 ci-dessous.
     "2026 09 22 Base article groupement 2.xlsx": 820,
     # 987 -> 980 le 2026-11-30 — voir règle n°90 ci-dessous.

@@ -827,6 +827,32 @@ def traite_ligne(unite_ref, poids_ref, designation, conditionnement, unite_cmd, 
                 if (uc in ("kg", "l", "litre") and prix_cmd
                         and abs(prix_cmd - nouveau_k) <= TOLERANCE_RATIO * nouveau_k):
                     return r
+                # Ratio entier "propre" (ex: 12.0, pas 12.3) alors que D est déjà à la pièce :
+                # le Prix de commande couvre vraisemblablement ce nombre de pièces (peu importe
+                # ce que dit l'Unité de commande actuelle, souvent un simple groupage générique
+                # comme 'C'/carton) — rien ne confirme NI n'infirme cette lecture depuis le
+                # Conditionnement (absent ici) ou la Désignation, donc on ne force aucune
+                # conversion ; on signale juste l'incertitude avec la meilleure estimation,
+                # plutôt que de forcer D vers 'KG' sur la seule base d'un poids par pièce qui ne
+                # prouve rien de plus. Demandé le 2026-12-01 (catalogue n°102, fichier LOIRET
+                # lignes 402/403 : Conditionnement vide, Désignation fournisseur '100GX1' ne
+                # donnant qu'un poids par pièce, ratio = 12.0 exact).
+                if prix_cmd:
+                    ratio_direct = prix_cmd / prix_ref
+                    ratio_entier_direct = round(ratio_direct)
+                    if (ratio_entier_direct >= 2
+                            and abs(ratio_direct - ratio_entier_direct)
+                            <= TOLERANCE_RATIO * ratio_entier_direct):
+                        r.couleur_m = COULEUR_A_VERIFIER
+                        r.commentaire_m = (
+                            "Impossible de savoir avec certitude à quoi correspond ce prix — "
+                            "rien dans le Conditionnement ni la Désignation ne le confirme. Le "
+                            f"ratio Prix commande ÷ Prix référence ({prix_cmd} ÷ {prix_ref} = "
+                            f"{round(ratio_direct, 3)}) suggère probablement "
+                            f"{ratio_entier_direct} pièces (Unité de référence déjà "
+                            f"'{unite_ref}'). À vérifier manuellement, rien n'est modifié "
+                            "automatiquement.")
+                        return r
                 r.nouveau_d = "KG"
                 r.nouveau_k = nouveau_k
                 r.nouveau_e = "VIDER"

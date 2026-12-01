@@ -37,7 +37,11 @@ DOSSIER_REFERENCE = audit_general.DOSSIER_ENTREE
 # Si un de ces nombres change sans raison identifiée après une modification du code, c'est une
 # régression à investiguer — pas à corriger en silence en changeant juste le chiffre ici.
 TOTAUX = {
-    "2026 09 22 Base article groupement 1.xlsx": (173, 799),
+    # (173, 799) -> (174, 800) le 2026-12-01 — voir règle n°102 ci-dessous : le signalement
+    # "SOUS-groupe du conditionnement" (ligne 564, 'CARTON DE 3 X 18 PIECES') existait déjà mais
+    # restait invisible, posé seulement sur D (jamais affiché quand D ne change pas réellement
+    # de texte, ex: Unité de référence déjà 'PC') — désormais dupliqué sur M (toujours affiché).
+    "2026 09 22 Base article groupement 1.xlsx": (174, 800),
     # (293, 878) -> (293, 871) le 2026-11-30 — voir règle n°91 ci-dessous.
     "2026 09 22 Base article groupement 2.xlsx": (293, 871),
     # groupement 3 : (224, 1024) -> (217, 1017) le 2026-11-30 — voir règle n°90 ci-dessous.
