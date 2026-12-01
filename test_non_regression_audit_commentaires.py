@@ -37,14 +37,20 @@ TOTAUX_CELLULES = {
     # 956 -> 952 le 2026-11-30 — voir règle n°85 ci-dessous.
     # 952 -> 944 le 2026-11-30 — voir règle n°90 ci-dessous.
     # 944 -> 937 le 2026-11-30 — voir règle n°91 ci-dessous.
-    "2026 09 22 Base article groupement commun.xlsx": 937,
+    # 937 -> 936 le 2026-12-01 — voir règle n°99 (même raison que test_non_regression_audit_
+    # general.py, TOTAUX : ligne 996, Désignation/Désignation fournisseur en désaccord sur le
+    # poids, Poids à l'unité de référence ne se remplit plus en silence).
+    "2026 09 22 Base article groupement commun.xlsx": 936,
     # 744 -> 727 le 2026-11-13, même raison que test_non_regression_audit_general.py (TOTAUX) —
     # voir catalogue_erreurs.md, règle n°61.
     # 727 -> 700 le 2026-11-30 — même famille de règle, élargie à l'Unité de commande elle-même
     # (pas seulement le prix) : voir règle n°85.
     # 700 -> 699 le 2026-11-30 — voir règle n°90 ci-dessous (même famille, élargie à "même
     # CATÉGORIE d'unité de vente à la pièce", pas seulement le même texte).
-    "MDC_IMPORT_MARCHE - Lots frais 2026 exel.xlsx": 699,
+    # 699 -> 696 le 2026-12-01 — voir règle n°99 (même raison que test_non_regression_audit_
+    # general.py, TOTAUX : "LOT DE N" ne masque plus un vrai écart Unité de commande/Désignation
+    # sur les lignes 55/56, 'BQT' vs 'pot').
+    "MDC_IMPORT_MARCHE - Lots frais 2026 exel.xlsx": 696,
 }
 # Règle n°90 (2026-11-30) : voir le commentaire équivalent dans
 # test_non_regression_audit_general.py (TOTAUX) — même changement, même raison, dans le moteur

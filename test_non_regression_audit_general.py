@@ -50,7 +50,13 @@ TOTAUX = {
     # groupement commun : (748, 1299) -> (744, 1295) le 2026-11-30 — voir règle n°85 ci-dessous.
     # (744, 1295) -> (744, 1287) le 2026-11-30 — voir règle n°90 ci-dessous.
     # (744, 1287) -> (744, 1280) le 2026-11-30 — voir règle n°91 ci-dessous.
-    "2026 09 22 Base article groupement commun.xlsx": (744, 1280),
+    # (744, 1280) -> (743, 1279) le 2026-12-01 — voir règle n°99 : Poids à l'unité de référence
+    # ne se remplit plus en silence quand la Désignation de l'article et la Désignation
+    # fournisseur donnent chacune un poids incompatible (ligne 996 : 'BISCUIT COMMINGEOIS 170G'
+    # vs 'BISCUIT PETIT BEURRE (100) 1.25KG' — 170g par biscuit impliquerait 17kg pour 100, pas
+    # 1,25kg ; l'ancien comportement faisait confiance à la Désignation fournisseur sans jamais
+    # vérifier l'autre source).
+    "2026 09 22 Base article groupement commun.xlsx": (743, 1279),
     # MDC_IMPORT_MARCHE : (193, 721) -> (191, 704) le 2026-11-13 — demandé par l'utilisatrice :
     # quand Unité de référence = Unité de commande D'ORIGINE (même mot) ET Prix de référence =
     # Prix de commande, la quantité lue dans le Conditionnement ne doit plus être traitée comme
@@ -63,7 +69,14 @@ TOTAUX = {
     # commande elle-même (pas seulement le prix) : voir règle n°85.
     # (166, 677) -> (166, 676) le 2026-11-30 — voir règle n°90 ci-dessous (même famille,
     # élargie à "même CATÉGORIE d'unité de vente à la pièce", pas seulement le même texte).
-    "MDC_IMPORT_MARCHE - Lots frais 2026 exel.xlsx": (166, 676),
+    # (166, 676) -> (165, 673) le 2026-12-01 — voir règle n°99 : "LOT DE N" n'est plus proposé
+    # quand l'Unité de commande est déjà une abréviation reconnue d'un récipient (ici 'BQT').
+    # Lignes 55/56 ("petit suisse... pot 50g env" / "petit suisse nature 50g env", Cond='6 x
+    # 60g', Unité de commande 'BQT') : l'ancienne règle masquait un vrai écart ('BQT' ne
+    # correspond pas à 'pot', mentionné dans la Désignation de la ligne 55) derrière un
+    # renommage forcé en "LOT DE 6" — la ligne 56 (dont la Désignation ne nomme aucun
+    # récipient) redevient silencieuse, la ligne 55 signale maintenant ce vrai écart.
+    "MDC_IMPORT_MARCHE - Lots frais 2026 exel.xlsx": (165, 673),
 }
 # Règle n°90 (2026-11-30) : "même Unité de référence/commande" accepte aussi deux ÉCRITURES
 # différentes de la catégorie "vente à la pièce" (ex: 'PC'/'PIECE', 'PC'/'PCE', 'PIECE'/'PU') —
