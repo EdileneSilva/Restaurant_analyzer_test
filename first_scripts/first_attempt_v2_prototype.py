@@ -117,6 +117,16 @@ RE_LIBRE = re.compile(r"([\d,.]+)\s*(kg|kilo|g|gramme|l|litre|ml|cl|mg)\b", re.I
 # Conditionnement). Demandé le 2026-12-01 (catalogue n°105, fichier LOIRET lignes 442-470).
 RE_FORMAT_BOITE_ABREGE = re.compile(r"^b\s*(\d+)\s*/\s*(\d+)$", re.I)
 
+# Multiplicateur isolé en fin de Conditionnement, SANS aucun chiffre avant lui ('SOUS ATH X 40',
+# 'SOUS VIDE X 20'...) : contrairement aux formats 'N1xN2<unité>' (ex: '125GX4', '2,5KGx6'),
+# déjà reconnus ailleurs, ici aucune quantité/poids n'est donnée du tout avant le 'X' — le
+# nombre après est directement le nombre de pièces. `[^\d]+` (pas de chiffre du tout avant 'x')
+# exclut volontairement tous les formats à poids déjà reconnus par ailleurs (qui ont TOUJOURS un
+# chiffre avant le 'x' final, ex: '100GX4'). Demandé le 2026-12-01 (catalogue n°109, fichier
+# LOIRET lignes 889/897 : Conditionnement 'SOUS ATH X 40'/'SOUS ATH X 10', ratio = 40.0/10.0
+# exactement).
+RE_MULTIPLICATEUR_FINAL_SANS_CHIFFRE = re.compile(r"^[^\d]+x\s*(\d+)\s*$", re.I)
+
 RE_PIECES_DOUBLE = re.compile(
     r"^\s*(sac|seau|brique|barquette|bidon|outre|colis|pot|sachet|carton|poche)\s+de\s+"
     r"(\d+)\s*x\s*(\d+)\s*pi[eè]ces\s*$", re.I)
@@ -864,6 +874,14 @@ def traite_ligne(unite_ref, poids_ref, designation, conditionnement, unite_cmd, 
                     if (ratio_entier_direct >= 2
                             and abs(ratio_direct - ratio_entier_direct)
                             <= TOLERANCE_RATIO * ratio_entier_direct):
+                        # Avant de dire "rien ne confirme" : un multiplicateur isolé en fin de
+                        # Conditionnement SANS aucun chiffre avant lui ('SOUS ATH X 40') nomme
+                        # DÉJÀ ce nombre explicitement — ce n'est pas "rien ne confirme", c'est
+                        # confirmé par le Conditionnement lui-même. Catalogue n°109.
+                        m_mult_final = RE_MULTIPLICATEUR_FINAL_SANS_CHIFFRE.match(conditionnement or "")
+                        if m_mult_final and int(m_mult_final.group(1)) == ratio_entier_direct:
+                            r.ratio_pc_deja_confirme = True
+                            return r
                         r.couleur_m = COULEUR_A_VERIFIER
                         r.commentaire_m = (
                             "Impossible de savoir avec certitude à quoi correspond ce prix — "

@@ -115,6 +115,17 @@ motor.TOLERANCE_RATIO = 0.03
 # - Cellule vide / aucune conversion fiable : gris neutre.
 # - Copie possible (même Référence+prix, ou même Désignation de l'article) : une seule couleur.
 # - Ligne dupliquée entière : reste en rouge plein (inchangé).
+#
+# IMPORTANT : ces constantes restent LOGIQUES, pas seulement d'affichage — plusieurs endroits du
+# code (ex. reconsidere_prix_inexplique, et son équivalent dans le moteur partagé) comparent
+# `resultat.couleur_m == motor.COULEUR_PRIX_INEXPLIQUE` pour savoir QUELLE règle a posé cette
+# couleur, pas seulement pour l'affichage. Les rendre identiques entre elles (ex: confondre
+# COULEUR_PRIX_INEXPLIQUE et COULEUR_RATIO_SUSPECT) casse ces comparaisons et fait
+# déclencher/annuler la mauvaise règle sur la mauvaise ligne — régression trouvée en validant
+# (fichier LOIRET lignes 408/410/411/412, catalogue n°108). La palette "sémaphore" à 4 couleurs
+# demandée le 2026-12-01 est appliquée séparément, uniquement à l'AFFICHAGE (voir
+# PALETTE_AFFICHAGE_SEMAPHORE et _couleur_affichage plus bas) — ces constantes-ci restent
+# distinctes entre elles comme avant.
 motor.COULEUR_LOT_CONFIRME = motor.COULEUR_UNITE_TRANSFORMEE = "FF93CDDC"
 motor.COULEUR_A_VERIFIER = "FFBFBFBF"
 motor.COULEUR_RATIO_SUSPECT = motor.COULEUR_COMMANDE_SUSPECTE = "FFD5A6BD"
@@ -131,6 +142,41 @@ COULEUR_CHAMP_OBLIGATOIRE_VIDE = "FFFABF8F"
 # donnée probablement manquante plutôt qu'une vraie incohérence à corriger. Demandé par
 # l'utilisateur le 2026-11-10.
 COULEUR_PRIX_ZERO = "FFD9D2E9"
+
+# Palette "sémaphore" à 4 couleurs, demandée le 2026-12-01 : la simplification ci-dessus (8
+# couleurs visuellement distinctes) restait encore jugée confuse — en plus, le vert choisi pour
+# "prix inexpliqué"/"cousteron" était contre-intuitif (le vert signale d'habitude "tout va
+# bien", pas un problème). Organisée par ACTION à faire plutôt que par origine technique,
+# puisque c'est ce que lit quelqu'un qui ne travaille pas avec ce fichier au quotidien :
+#   🟢 vert   — déjà ajusté automatiquement (mécanique) : rien à décider, juste confirmer.
+#   🟡 jaune  — ambigu, une question pour la personne : rien n'a changé, à elle de décider
+#               (couvre aussi les champs OPTIONNELS vides — pas bloquant, juste à vérifier).
+#   🟠 orange — il manque quelque chose (champ OBLIGATOIRE vide, ou prix à 0€) : bloque ou
+#               retarde l'intégration.
+#   🔴 rouge  — un vrai problème : incohérence confirmée, copie possible, ou ligne dupliquée/
+#               résiduelle (celle-ci reste en rouge plein distinct, COULEUR_DUPLICATA plus bas —
+#               même famille de couleur, juste plus saturée pour une ligne entière).
+# Appliquée UNIQUEMENT à l'affichage (voir _couleur_affichage, appelé par marque() et par les
+# rares endroits qui posent un fill sans passer par marque()) — jamais aux constantes logiques
+# ci-dessus, qui doivent rester distinctes pour les comparaisons internes.
+# Tons plus saturés (demandé le 2026-12-01 : les premiers tons pastel passaient trop
+# inaperçus) — mêmes 4 couleurs logiques, juste plus vives.
+PALETTE_AFFICHAGE_SEMAPHORE = {
+    motor.COULEUR_LOT_CONFIRME: "FF70AD47",          # vert
+    motor.COULEUR_A_VERIFIER: "FFFFC000",            # jaune/or
+    motor.COULEUR_RATIO_SUSPECT: "FFFF0000",         # rouge
+    motor.COULEUR_COUSTERON: "FFFF0000",             # rouge
+    motor.COULEUR_COPIE_POSSIBLE: "FFFF0000",        # rouge
+    COULEUR_CHAMP_OBLIGATOIRE_VIDE: "FFED7D31",      # orange
+    COULEUR_PRIX_ZERO: "FFED7D31",                   # orange
+}
+
+
+def _couleur_affichage(couleur):
+    """Convertit une couleur LOGIQUE (voir le commentaire plus haut) vers sa couleur d'AFFICHAGE
+    dans la palette sémaphore à 4 couleurs — ne change jamais la couleur logique elle-même,
+    seulement ce qui est effectivement peint dans la cellule."""
+    return PALETTE_AFFICHAGE_SEMAPHORE.get(couleur, couleur)
 # 'unité'/'UNITÉ' manquait de CATEGORIES_COMMANDE (seuls 'piece'/'pièce'/'pot'/'pu' y
 # pointaient vers 'pc') : categorie_commande('unité') renvoyait donc 'unite' tel quel, une
 # catégorie que verifie_unite_commande_etendue ne traite dans AUCUNE de ses exceptions
@@ -2502,19 +2548,14 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
                     # ne pas affirmer une seule direction de correction sans savoir laquelle des
                     # deux valeurs est fautive.
                     r.commentaire_k = (
-                        f"Le Prix de référence actuel ({formate_prix(prix_ref)}€) ne correspond "
-                        f"pas au Prix de commande ({formate_prix(prix_cmd)}€) divisé par la "
-                        f"quantité du conditionnement ('{conditionnement}' = {qte_affichee} "
-                        f"{base}). Deux lectures possibles, impossible de savoir laquelle est "
-                        f"la bonne : soit le Prix de référence devrait être "
-                        f"{formate_prix(prix_cmd)}€ ÷ {qte_affichee} {base} = "
-                        f"{formate_prix(nouveau_k)}€ (si {formate_prix(prix_cmd)}€ couvre tout "
-                        f"le conditionnement), soit le Prix de commande devrait être "
-                        f"{formate_prix(prix_ref)}€ × {qte_affichee} = "
-                        f"{formate_prix(prix_ref * quantite)}€ (si {formate_prix(prix_ref)}€ "
-                        f"est déjà le bon prix au {base}) — à vérifier, rien n'est modifié "
-                        "automatiquement. (ratio Prix commande ÷ Prix référence = "
-                        f"{prix_cmd} ÷ {prix_ref} = {round(ratio_prix, 3)}).")
+                        f"Incohérence : Prix de référence ({formate_prix(prix_ref)}€) ≠ Prix "
+                        f"de commande ({formate_prix(prix_cmd)}€) ÷ quantité du conditionnement "
+                        f"('{conditionnement}' = {qte_affichee} {base}). Deux lectures "
+                        f"possibles : Prix de référence = {formate_prix(nouveau_k)}€ "
+                        f"({formate_prix(prix_cmd)}€ ÷ {qte_affichee} {base}), ou Prix de "
+                        f"commande = {formate_prix(prix_ref * quantite)}€ "
+                        f"({formate_prix(prix_ref)}€ × {qte_affichee}) — à vérifier, rien "
+                        f"n'est modifié automatiquement. (ratio = {round(ratio_prix, 3)}).")
                     # 3e piste : le ratio réel colle à un AUTRE entier que celui lu dans le
                     # Conditionnement — signe possible que c'est le Conditionnement lui-même
                     # qui est faux/périmé (pas les prix). Demandé par l'utilisatrice le
@@ -2526,21 +2567,17 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
                             and abs(ratio_prix - entier_proche) <= motor.TOLERANCE_RATIO * entier_proche
                             and abs(entier_proche - quantite) > 0.01):
                         r.commentaire_k += (
-                            f" Autre piste : le ratio réel observé ({round(ratio_prix, 3)}) est très "
-                            f"proche de l'entier {entier_proche}, différent de la quantité lue "
-                            f"dans le Conditionnement ({qte_affichee}) — c'est peut-être le "
-                            f"Conditionnement qui devrait indiquer {entier_proche}, pas un des "
-                            "deux prix qui est faux.")
+                            f" Autre piste : le ratio réel ({round(ratio_prix, 3)}) colle "
+                            f"plutôt à {entier_proche}, pas à {qte_affichee} — c'est peut-être "
+                            f"le Conditionnement qui devrait indiquer {entier_proche}.")
                     if mot in ("piece", "pièce"):
                         # 'piece' générique (pas un vrai récipient nommé) : l'incohérence peut
                         # aussi bien venir d'une Unité de référence mal choisie (l'article est
                         # peut-être vendu à la pièce, pas au kg/L) que d'un prix de référence
                         # erroné — les deux pistes sont à vérifier, pas seulement le prix.
                         r.commentaire_k += (
-                            f" Autre piste à considérer : l'article est peut-être vendu à la "
-                            f"pièce, pas au {base} — dans ce cas, ce serait l'Unité de "
-                            f"référence ('{unite_ref}') qu'il faudrait changer en 'PC', plutôt "
-                            "que le prix.")
+                            f" Autre piste : vendu à la pièce ? L'Unité de référence "
+                            f"('{unite_ref}') devrait alors devenir 'PC', pas le prix.")
 
                 if l_change:
                     r.nouveau_l = l_novo
@@ -2560,6 +2597,43 @@ def _traite_ligne_etendue_nucleo(unite_ref, poids_ref, designation, conditionnem
                 if not k_change:
                     r.ratio_pc_deja_confirme = True
                 return r  # coherent ou signalé ci-dessus — D/K/L déjà tranchés ici
+        else:
+            # Conditionnement non reconnu par determine_base_et_quantite (ex: 'sac de 450
+            # gx12', un multiplicateur collé à l'unité que ce motif ne prévoit pas) : la
+            # question "D est-il une unité BPU valide" ne dépend pourtant pas de cette analyse
+            # du Conditionnement — seulement d'une comparaison directe Prix de référence/Prix
+            # de commande (même test que ci-dessus, plus haut dans ce bloc). Sans ce repli, le
+            # même cas exact (D='SAC'/'COLIS'/'BOITE', ratio = 1) restait signalé ou pas selon
+            # que le Conditionnement se laisse analyser ou non — une incohérence trouvée par
+            # l'utilisatrice ("tem sac que tem alarme e outros não"). Demandé le 2026-12-01
+            # (catalogue n°110, fichier LOIRET ligne 481 : Conditionnement 'sac de 450 gx12',
+            # D='SAC', K=M=2.02€ — jamais signalé, contrairement à la ligne 475 toute proche,
+            # structurellement identique mais avec un Conditionnement reconnu).
+            #
+            # Exclut le cas où le Conditionnement décrit un NOMBRE DE PIÈCES reconnu (ex: 'Seau
+            # de 75 pièces', 'Colis de 4 x 10 pièces') : ce cas est mieux traité plus loin, par
+            # le moteur partagé (motor.traite_ligne, branche PACKAGE_TYPES) — message plus
+            # précis ("reprend le contenant d'origine", prix par pièce). Sans cette exclusion,
+            # ce repli interceptait le cas AVANT que le moteur partagé ne soit jamais appelé,
+            # remplaçant son message par le générique ci-dessous — régression trouvée en
+            # validant (fichier MDC_IMPORT_MARCHE, lignes 138-141).
+            if motor.extraire_nombre_pieces(conditionnement) is None:
+                ratio_prix_repli = prix_cmd / prix_ref
+                if ((base_ref_norm_precoce in ("pc", "piece", "pièce", "unite", "unité")
+                     or base_ref_norm_precoce in _MOTS_CONTENANT_CONNUS)
+                        and abs(ratio_prix_repli - 1) <= motor.TOLERANCE_RATIO
+                        and base_ref_norm_precoce not in ("pc", "pièce", "piece", "unite", "unité")):
+                    r = motor.Resultat()
+                    r.nouveau_d = "PC"
+                    r.couleur_d = motor.COULEUR_UNITE_TRANSFORMEE
+                    r.commentaire_d = (
+                        f"Unité de référence changée de '{unite_ref}' vers 'PC' : le prix "
+                        f"de commande ({prix_cmd}) est égal au prix de référence "
+                        f"({prix_ref}), le produit est vendu à la pièce/au récipient entier "
+                        f"('{unite_ref}' n'est de toute façon pas une unité BPU valide). "
+                        "(ratio Prix commande ÷ Prix référence = "
+                        f"{prix_cmd} ÷ {prix_ref} = {round(ratio_prix_repli, 3)}).")
+                    return r
 
     # Compte nu abrégé ('Pot ind x24pc', 'x24pc'... — voir RE_MULTIPLICATEUR_BARE) quand
     # l'unité de référence est déjà à la pièce/l'unité ET qu'un poids par pièce est déjà connu
@@ -3595,7 +3669,8 @@ def marque(cel, couleur, fournisseur_nom, texte):
     # `fournisseur_nom` n'est plus utilisé dans le texte : redondant, déjà clair depuis le
     # fichier (demandé par l'utilisatrice le 2026-11-18) — gardé en paramètre pour ne pas
     # devoir changer tous les appels existants.
-    cel.fill = PatternFill(start_color=couleur, end_color=couleur, fill_type="solid")
+    couleur_affichee = _couleur_affichage(couleur)
+    cel.fill = PatternFill(start_color=couleur_affichee, end_color=couleur_affichee, fill_type="solid")
     _pose_commentaire(cel, texte)
 
 
@@ -3811,13 +3886,15 @@ def audite_fournisseur(ws, ws_valeurs, ligne, designation, unite_ref, poids_ref,
     # Cellule vide : la couleur seule suffit, pas de commentaire (allège le fichier).
     if prix_ref is None:
         cel = ws.cell(row=ligne, column=fournisseur["prix_ref"])
-        cel.fill = PatternFill(start_color=motor.COULEUR_A_VERIFIER,
-                                end_color=motor.COULEUR_A_VERIFIER, fill_type="solid")
+        couleur_affichee = _couleur_affichage(motor.COULEUR_A_VERIFIER)
+        cel.fill = PatternFill(start_color=couleur_affichee,
+                                end_color=couleur_affichee, fill_type="solid")
         total += 1
     if prix_cmd is None:
         cel = ws.cell(row=ligne, column=fournisseur["prix_cmd"])
-        cel.fill = PatternFill(start_color=motor.COULEUR_A_VERIFIER,
-                                end_color=motor.COULEUR_A_VERIFIER, fill_type="solid")
+        couleur_affichee = _couleur_affichage(motor.COULEUR_A_VERIFIER)
+        cel.fill = PatternFill(start_color=couleur_affichee,
+                                end_color=couleur_affichee, fill_type="solid")
         total += 1
 
     # Prix à 0€ : impossible pour un article réellement vendu (presque toujours une donnée
@@ -4164,8 +4241,9 @@ def audite_fournisseur(ws, ws_valeurs, ligne, designation, unite_ref, poids_ref,
         if (_case_vide(cel_bio.value) and RE_BIO_DETECTE.search(texte_bio_label)
                 and not RE_BIO_NEGATION.search(texte_bio_label)):
             cel_bio.value = "X"
-            cel_bio.fill = PatternFill(start_color=motor.COULEUR_UNITE_TRANSFORMEE,
-                                        end_color=motor.COULEUR_UNITE_TRANSFORMEE, fill_type="solid")
+            couleur_affichee = _couleur_affichage(motor.COULEUR_UNITE_TRANSFORMEE)
+            cel_bio.fill = PatternFill(start_color=couleur_affichee,
+                                        end_color=couleur_affichee, fill_type="solid")
     col_label = fournisseur.get("label")
     if col_label:
         cel_label = ws.cell(row=ligne, column=col_label)
@@ -4173,8 +4251,9 @@ def audite_fournisseur(ws, ws_valeurs, ligne, designation, unite_ref, poids_ref,
             m_label = RE_LABEL_DETECTE.search(texte_bio_label)
             if m_label:
                 cel_label.value = m_label.group().upper()
-                cel_label.fill = PatternFill(start_color=motor.COULEUR_UNITE_TRANSFORMEE,
-                                              end_color=motor.COULEUR_UNITE_TRANSFORMEE, fill_type="solid")
+                couleur_affichee = _couleur_affichage(motor.COULEUR_UNITE_TRANSFORMEE)
+                cel_label.fill = PatternFill(start_color=couleur_affichee,
+                                              end_color=couleur_affichee, fill_type="solid")
 
     if reference and RE_REFERENCES_MULTIPLES.search(str(reference)):
         marque(ws.cell(row=ligne, column=fournisseur["ref"]), motor.COULEUR_A_VERIFIER,
