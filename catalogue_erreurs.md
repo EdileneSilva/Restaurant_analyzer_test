@@ -116,6 +116,7 @@ confirmés dans `pret_pour_audit/`), gravité pressentie, et si une règle exist
 - 108. Palette de couleurs du moteur "commentaires seulement" réduite à 4 couleurs sémaphore (vert/jaune/orange/rouge) ; régression trouvée en implémentant : des comparaisons internes se fiaient à l'égalité entre constantes de couleur, pas seulement à l'affichage
 - 109. Multiplicateur isolé en fin de Conditionnement sans aucun chiffre avant lui ('SOUS ATH X 40') déjà confirmant le ratio, mais signalé comme "rien ne le confirme" (message prudent de la règle n°102)
 - 110. "Unité de référence libre non valide (SAC/COLIS/BOITE...) → PC" (règle n°104/99) n'était vérifiée QUE si le Conditionnement se laisse analyser par determine_base_et_quantite — le même cas structurel restait invisible sinon
+- 111. Marché Vienne (IA-196, `pretraitement_vienne.py`) branché sur `pretraitement_auto`/Streamlit, « como a_formater » — nécessitait aussi `ecrit_classeur_multi_onglets` accepte un BytesIO et `pretraitement_vienne.py`/`xlrd` ajoutés au Dockerfile/requirements.txt (absents, faisaient planter l'app en silence derrière un HTTP 200 trompeur)
 
 **En ajoutant une règle n°82+ : ajouter aussi une ligne ici**, dans l'ordre numérique, sinon
 l'index devient faux et inutile.
@@ -3410,3 +3411,54 @@ LOIRET : 121 lignes, 141 cellules changées (complet et commentaires séparémen
 vérifié en détail (SAC/COLIS/POCHE/BRIQUE/PAQUET/BOUTEILLE, tous avec ratio Prix commande ÷
 Prix référence = 1 exactement, tous correctement reconnus comme "pas une unité BPU valide").
 Les 3 suites de non-régression passent. Docker reconstruit, HTTP 200 vérifié.
+
+### 111. Marché Vienne (IA-196) branché sur `pretraitement_auto`/Streamlit — Dockerfile/requirements.txt incomplets faisaient planter l'app en silence derrière un HTTP 200 trompeur
+
+Demandé le 2026-12-02, « como a_formater (recomendado) » : les 28 fichiers connus du marché
+Vienne (`pretraitement_vienne._registre`) doivent désormais être détectés et transformés par
+`pretraitement_auto.transforme_automatiquement` — donc utilisables depuis l'app Streamlit,
+comme les 5 familles de `a_formater/` — sans pour autant entrer directement dans
+`pret_pour_audit/`/l'indice de prix partagé (le fichier reste un « premier jet », révision
+résultat par résultat avant tout déplacement manuel, voir `pretraitement_vienne.py` et le
+nouveau `mapping_colonnes_vienne.md`).
+
+Ajouté, même principe que `pretraitement_a_formater.trouve_entree_connue`/
+`transforme_fichier_connu` : `pretraitement_vienne.trouve_entree_connue` (reconnaît un nom de
+fichier sans dossier parent ni extension — 28 clés, aucune collision de nom après
+normalisation) et `pretraitement_vienne.transforme_fichier_connu` (lit directement le
+`chemin_source` donné, chemin disque ou BytesIO — les fonctions `_lignes_*` basées sur
+`openpyxl` n'ont besoin d'aucun changement, `openpyxl.load_workbook` acceptant déjà les deux).
+`pretraitement_auto.py` : import de `pretraitement_vienne`, nouveau format `'vienne'` dans
+`detecte_format`/`_STATUT_EXTERNE` (-> `'formatable'`)/`transforme_automatiquement`.
+
+**Corrections nécessaires, trouvées en validant** :
+1. `pretraitement_vienne.ecrit_classeur_multi_onglets` écrivait toujours via
+   `open(chemin_sortie, "wb")` — jamais appelée avec un BytesIO avant (seulement la CLI, un
+   vrai chemin disque). Corrigée pour accepter les deux, même convention que
+   `pretraitement.py`/`pretraitement_a_formater.py` (`hasattr(chemin_sortie, "write")`).
+2. **Le premier `docker compose up -d --build` + `curl` HTTP 200 est passé À TORT** : le
+   Dockerfile ne copiait pas `pretraitement_vienne.py` dans l'image (liste de fichiers
+   explicite, pas de wildcard) et `requirements.txt` n'avait pas `xlrd` (utilisé par
+   `_lignes_surgeles_xls_avec_conditionnement`) — `import pretraitement_vienne` plantait donc à
+   l'intérieur du conteneur. Le HTTP 200 ne l'a pas révélé : Streamlit sert la coquille HTML
+   même quand le script plante à l'exécution (l'erreur n'apparaît que côté client, via
+   websocket, jamais dans une requête `curl` nue sur `/`). Trouvé en testant explicitement
+   `docker compose exec ... python -c "import pretraitement_auto"` à l'intérieur du conteneur —
+   **le simple code HTTP ne suffit pas à valider un import cassé, toujours vérifier l'import
+   réel dans le conteneur après un changement touchant les dépendances Python.** Corrigé :
+   `pretraitement_vienne.py` ajouté à la liste `COPY` du Dockerfile, `xlrd==2.0.2` ajouté à
+   `requirements.txt` (même version que dans `venv/`).
+
+**Limite connue, non corrigée ici** : les 2 entrées encore en vrai `.xls`
+(`_lignes_surgeles_xls_avec_conditionnement`, lues via `xlrd.open_workbook`) ne sont validées
+qu'en CLI (chemin disque réel) — `pretraitement_auto` convertit déjà tout `.xls` déposé en
+`.xlsx` AVANT la détection de format, donc ce cas précis arriverait en réalité déjà converti ;
+pas encore testé en direct depuis l'app.
+
+Validé : les 28 clés du registre reconnues sans collision ; bout en bout avec BytesIO en
+mémoire (hors conteneur) sur POMONA EPISAVEURS (171 lignes) et TRANSGOURMET (53 lignes,
+identique à la CLI) ; **puis à nouveau à l'intérieur du conteneur reconstruit** via
+`docker compose exec ... python -c "import audit_pipeline; ..."` et un vrai appel à
+`audit_pipeline._pretraite_fichiers` sur TRANSGOURMET (0 erreur, note de transformation
+correcte, 53 lignes). Les 3 suites de non-régression passent séparément. Docker reconstruit
+une 2e fois après les corrections, HTTP 200 ET import réel vérifiés cette fois.

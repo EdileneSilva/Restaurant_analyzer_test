@@ -56,6 +56,24 @@ without being asked again.
 4. User communicates in Portuguese; code, comments, docs, and commit messages in this repo are
    in French (matches the business domain). Follow existing language conventions per file.
 
+5. **Unité de référence / Unité de commande — always UPPERCASE.** Whenever code inserts or
+   changes a unit value, in EITHER of these two columns, across any `pretraitement*.py` script,
+   it must be written in UPPERCASE — whether it's a literal copy from the source, a word
+   isolated from a Conditionnement/packaging text, or a computed/derived value (`CARTON`, `KG`,
+   `BOITE 5/1`, `PC`...). Deviate from this only on an explicit, scoped request for one specific
+   case (e.g. `pretraitement_vienne.py`, Pomona Episaveurs LOT 14, where the user asked for
+   lowercase specifically for that lot's derived Unité de commande) — never as a new default.
+
+6. **Unité de commande can't just repeat Unité de référence when the commande price is real and
+   different.** If a genuine, distinct "prix de commande"/"prix du conditionnement" exists in
+   the source (different from the reference price — i.e. not just an empty cell defaulting to
+   a repeat), Unité de commande must NOT be left equal to Unité de référence: derive the real
+   commande unit instead, usually from the Conditionnement/packaging text (a literal container
+   word found there, e.g. "boite"/"sac"; or `CARTON` when the Conditionnement is a bare
+   weight-per-piece × count-per-box pattern with no container word, e.g. "30Gx180"). Only when
+   the commande price is empty/absent (so it just repeats the reference price) should Unité de
+   commande repeat Unité de référence.
+
 ## Commands
 
 ```bash

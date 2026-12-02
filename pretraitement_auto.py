@@ -37,6 +37,7 @@ import notes_excel
 import pretraitement as pt
 import pretraitement_grada as pg
 import pretraitement_a_formater as paf
+import pretraitement_vienne as pv
 from causes_format import CauseFormatInvalide
 
 _SIGNATURE_OLE2 = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
@@ -234,8 +235,13 @@ def _feuille_grada(ws):
 
 
 def detecte_format(chemin_source, nom_fichier=None):
-    """Renvoie 'canonique', 'canonique_incomplet', 'regal', 'grada', 'a_formater',
+    """Renvoie 'canonique', 'canonique_incomplet', 'regal', 'grada', 'a_formater', 'vienne',
     'bpu_webgerest_cd45' ou None (format non reconnu).
+
+    'vienne' : marché Vienne (AGAPE 86, IA-196, voir pretraitement_vienne.py et
+    mapping_colonnes_vienne.md) — reconnue par NOM DE FICHIER exact, comme les familles
+    a_formater/ ci-dessous (voir pretraitement_vienne.trouve_entree_connue), demandé le
+    2026-12-02 (« como a_formater »).
 
     'bpu_webgerest_cd45' : famille "TR__BPU_pour_intégration_Webgerest_CD45" (13 fichiers reçus
     le 2026-11-12, un par fournisseur/lot) — détectée par CONTENU (feuille "BPU - LOT N" +
@@ -274,6 +280,8 @@ def detecte_format(chemin_source, nom_fichier=None):
             return "bpu_webgerest_cd45"
     if nom_fichier and paf.trouve_entree_connue(nom_fichier):
         return "a_formater"
+    if nom_fichier and pv.trouve_entree_connue(nom_fichier):
+        return "vienne"
     return None
 
 
@@ -291,6 +299,7 @@ _STATUT_EXTERNE = {
     "regal": "formatable",
     "grada": "formatable",
     "a_formater": "formatable",
+    "vienne": "formatable",
     "bpu_webgerest_cd45": "formatable",
     None: "non_formatable",
 }
@@ -498,6 +507,13 @@ def transforme_automatiquement(chemin_source, chemin_sortie, nom_fichier=None):
             return "a_formater", paf.transforme_fichier_connu(chemin_source, chemin_sortie, cle_registre), []
         except CauseFormatInvalide as exc:
             return None, None, [exc.cause()]
+    if format_detecte == "vienne":
+        _reseek(chemin_source)
+        cle_registre = pv.trouve_entree_connue(nom_fichier_registre)
+        try:
+            return "vienne", pv.transforme_fichier_connu(chemin_source, chemin_sortie, cle_registre), []
+        except CauseFormatInvalide as exc:
+            return None, None, [exc.cause()]
     if format_detecte == "bpu_webgerest_cd45":
         _reseek(chemin_source)
         try:
@@ -510,7 +526,7 @@ def transforme_automatiquement(chemin_source, chemin_sortie, nom_fichier=None):
         "code": "FORMAT_NON_SUPPORTE",
         "message": (
             "Format non reconnu : ni canonique, ni REGAL, ni famille GRADA, ni une famille "
-            "connue de a_formater/."
+            "connue de a_formater/, ni du marché Vienne."
         ),
         "onglet": None, "colonne": None, "cellule": None,
     }]
