@@ -17,7 +17,7 @@ fournisseurs qui ne sont pas déjà dans ce format.
   `calcule_resultats` (`audit_general`, en mémoire) et `calcule_resultats_commentaires`
   (`audit_general_commentaires`, dans un sous-processus séparé via `audit_commentaires_worker.py`
   — les deux moteurs d'audit ne peuvent jamais être importés dans le même processus, voir plus
-  bas et `catalogue_erreurs.md` n°41).
+  bas et `docs/catalogue_erreurs.md` n°41).
 - `audit_general.py` — le script d'audit lui-même (logique de cohérence unités/prix), moteur
   "complet" (corrections mécaniques + surlignage) utilisé par `app.py` via `audit_pipeline.py`.
   Peut aussi être lancé en CLI (`python audit_general.py`) : lit tous les `.xlsx` de
@@ -37,10 +37,10 @@ fournisseurs qui ne sont pas déjà dans ce format.
   `pytest` (TT-09) qui vérifient que les totaux (lignes avec incohérence, cellules marquées)
   produits par chacun des deux scripts ci-dessus, sur chacun des 7 fichiers de
   `pret_pour_audit/`, correspondent aux totaux de référence documentés dans
-  `catalogue_erreurs.md`. **Toujours lancer séparément** (`pytest
+  `docs/catalogue_erreurs.md`. **Toujours lancer séparément** (`pytest
   test_non_regression_audit_general.py` puis, dans une autre commande,
   `test_non_regression_audit_commentaires.py`) — jamais les deux dans la même invocation
-  pytest : voir `catalogue_erreurs.md` n°41 pour pourquoi (les deux scripts partagent et
+  pytest : voir `docs/catalogue_erreurs.md` n°41 pour pourquoi (les deux scripts partagent et
   écrasent au chargement les mêmes constantes du moteur commun).
 - `pretraitement.py` — transforme les catalogues au format REGAL vers le format canonique.
 - `pretraitement_grada.py` — transforme les catalogues de la famille GRADA (AGRICOURT, VDR,
@@ -54,7 +54,7 @@ fournisseurs qui ne sont pas déjà dans ce format.
   ajouté le 2026-11-10) ; `transforme_automatiquement()` renvoie en plus une liste de causes
   structurées (`{code, message, onglet, colonne, cellule}`) quand le résultat est
   `non_formatable`, ou une cause informative non bloquante pour `incomplet` — voir US-06 dans
-  `suivi_user_stories_01_08.md` et `detection_format_causes.md`.
+  `docs/suivi_user_stories_01_08.md` et `docs/detection_format_causes.md`.
 - `pretraitement_a_formater.py` — transforme les fichiers bruts de `a_formater/` qui ne sont
   pas déjà pris en charge par les deux scripts ci-dessus (familles BPU DQE, Passion Froid,
   Episaveurs, BPUR FRESCA, MP ARDECHE 24). Utilisable en CLI (`python
@@ -71,7 +71,7 @@ fournisseurs qui ne sont pas déjà dans ce format.
   transforme_automatiquement()` ne modifie jamais le fichier d'origine, que le fichier produit
   est reconnu `deja_au_format`, et que son nombre de lignes correspond au total de référence.
   N'importe ni `audit_general` ni `audit_general_commentaires` : peut être lancé seul ou avec
-  n'importe lequel des deux tests d'audit ci-dessus (voir US-07 dans `suivi_user_stories_01_08.md`).
+  n'importe lequel des deux tests d'audit ci-dessus (voir US-07 dans `docs/suivi_user_stories_01_08.md`).
 - `first_scripts/first_attempt_v2_prototype.py` — règles de cohérence déjà validées,
   réutilisées telles quelles par `audit_general.py` (import direct, ne pas supprimer).
 - `agent_orchestrateur.py` — orchestration détection + formatage + audit en un seul appel
@@ -86,7 +86,7 @@ fournisseurs qui ne sont pas déjà dans ce format.
   (marketplace régionale Occitanie, restauration collective — voir `Occit'Atlim/`) vers le format
   canonique, rien de plus. N'importe que `pretraitement.py`/`causes_format.py`, jamais
   `audit_general.py`/`audit_general_commentaires.py`. Mapping détaillé et décisions :
-  `mapping_colonnes_occitalim.md`.
+  `docs/mapping_colonnes_occitalim.md`.
 
 ## Dossiers de données
 
@@ -96,12 +96,12 @@ fournisseurs qui ne sont pas déjà dans ce format.
 - `a_formater/` — fichiers confirmés comme n'étant pas encore pris en charge
   automatiquement (nécessitent un nouveau script de transformation, ou une confirmation
   métier sur le mapping des colonnes avant de l'écrire — voir
-  `mapping_colonnes_a_formater.xlsx`). Un script existe pour les 21 fichiers reçus à ce jour
+  `docs/mapping_colonnes_a_formater.xlsx`). Un script existe pour les 21 fichiers reçus à ce jour
   (`pretraitement_a_formater.py`), y compris les 12 fichiers "MP ARDECHE 24" (4 premiers
   mappés le 2026-10-29, 8 de plus le 2026-10-30 — même en-tête partagé, donc pas de nouvelle
   décision de mapping colonne par colonne, juste un vocabulaire Origine/Signes étendu à de
   nouveaux départements français et de nouveaux sigles de label — voir
-  `mapping_colonnes_a_formater.xlsx`).
+  `docs/mapping_colonnes_a_formater.xlsx`).
 - `a_formater_transforme/` — sortie CLI de `pretraitement_a_formater.py`. Volontairement
   séparé de `pret_pour_audit/` : à relire fichier par fichier avant de déplacer à la main vers
   `pret_pour_audit/`.
@@ -117,36 +117,36 @@ fournisseurs qui ne sont pas déjà dans ce format.
   modèles utilisés par l'ancienne référente du traitement manuel, pouvant être réutilisés.
 
 Le détail fichier par fichier (source, date de réception, statut, anonymisation) est dans
-[`inventaire_echantillons.csv`](inventaire_echantillons.csv).
+[`docs/inventaire_echantillons.csv`](docs/inventaire_echantillons.csv).
 
 ## Documentation de référence
 
-- [`format_cible.md`](format_cible.md) — schéma détaillé du format canonique, colonne par
+- [`docs/format_cible.md`](docs/format_cible.md) — schéma détaillé du format canonique, colonne par
   colonne (obligatoire/optionnel, valeurs autorisées).
-- [`catalogue_erreurs.md`](catalogue_erreurs.md) — catalogue des règles de cohérence codées
+- [`docs/catalogue_erreurs.md`](docs/catalogue_erreurs.md) — catalogue des règles de cohérence codées
   dans `audit_general.py`, avec un exemple réel par règle, et le jeu de résultats de référence
   (non-régression) sur les 7 fichiers de `pret_pour_audit/`.
-- [`unites_commande_non_reconnues.md`](unites_commande_non_reconnues.md) — écart entre les
+- [`docs/unites_commande_non_reconnues.md`](docs/unites_commande_non_reconnues.md) — écart entre les
   unités tolérées par l'outil et celles réellement acceptées par la base de données
   d'intégration.
-- [`mapping_colonnes_occitalim.md`](mapping_colonnes_occitalim.md) — mapping colonne par colonne
+- [`docs/mapping_colonnes_occitalim.md`](docs/mapping_colonnes_occitalim.md) — mapping colonne par colonne
   pour le produit séparé Occit'Alim (`pretraitement_occitalim.py`/`app_occitalim.py`),
   décisions prises et points encore ouverts.
-- [`mapping_colonnes_a_formater.md`](mapping_colonnes_a_formater.md) — version Markdown
-  (suivie par git) de `mapping_colonnes_a_formater.xlsx` (non suivi : `.xlsx`, ignoré par
+- [`docs/mapping_colonnes_a_formater.md`](docs/mapping_colonnes_a_formater.md) — version Markdown
+  (suivie par git) de `docs/mapping_colonnes_a_formater.xlsx` (non suivi : `.xlsx`, ignoré par
   `.gitignore`) : correspondance colonne par colonne entre le format canonique et chacun des
   10 formats fournisseurs de `a_formater/`, avec les décisions de mapping déjà tranchées en
   notes. À relire et mettre à jour manuellement si le `.xlsx` change.
-- [`analyse_exploratoire.md`](analyse_exploratoire.md) — analyse ponctuelle (TT-03) de
+- [`docs/analyse_exploratoire.md`](docs/analyse_exploratoire.md) — analyse ponctuelle (TT-03) de
   l'échantillon de fichiers reçus avant la mise en place du format canonique ; photo d'un
   instant donné, pas mise à jour au fil de l'eau.
-- [`suivi_user_stories_01_08.md`](suivi_user_stories_01_08.md) — état d'avancement détaillé des
+- [`docs/suivi_user_stories_01_08.md`](docs/suivi_user_stories_01_08.md) — état d'avancement détaillé des
   US-01 à US-08 (critères d'acceptation un par un : fait / partiel / pas encore fait), avec
   renvoi vers le document ou la ligne de code concerné pour chacun.
-- [`detection_format_causes.md`](detection_format_causes.md) — US-06 : vocabulaire de statut
+- [`docs/detection_format_causes.md`](docs/detection_format_causes.md) — US-06 : vocabulaire de statut
   (`deja_au_format`/`incomplet`/`formatable`/`non_formatable`) et catalogue de causes, à partir des échecs
   déjà codés dans les scripts de prétraitement — implémenté le 2026-10-30 (`causes_format.py`).
-- [`test_manuel_streamlit.md`](test_manuel_streamlit.md) — guide de test MANUEL (US-08.3/US-05.3 :
+- [`docs/test_manuel_streamlit.md`](docs/test_manuel_streamlit.md) — guide de test MANUEL (US-08.3/US-05.3 :
   validation par le métier sur des fichiers réels, jamais tracée jusqu'ici) : user story +
   checklist pour déposer un échantillon de fichiers dans l'app et vérifier à l'œil que le
   formatage ET les deux modes d'audit sont cohérents avec les fichiers source.

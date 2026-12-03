@@ -40,14 +40,14 @@ without being asked again.
       pytest test_non_regression_audit_commentaires.py
       ```
       Running `audit_general` and `audit_general_commentaires` tests together produces false
-      failures (shared mutable module-level `motor` state — see catalogue_erreurs.md n°41).
+      failures (shared mutable module-level `motor` state — see docs/catalogue_erreurs.md n°41).
       `test_non_regression_pretraitement.py` is independent and can be combined with either.
    3. Rebuild and smoke-test the Docker image, confirm it actually serves:
       ```
       docker compose up -d --build
       curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8501   # expect 200
       ```
-   4. Add a new dated, numbered entry to `catalogue_erreurs.md` documenting the real example,
+   4. Add a new dated, numbered entry to `docs/catalogue_erreurs.md` documenting the real example,
       root cause, fix, and before/after reference totals — this file is the living audit trail
       and non-regression baseline, treat it as part of the change, not optional documentation.
    5. Commit locally, then push to `github` (both branches, per the sequence above). Never to
@@ -104,7 +104,7 @@ two independently-selectable engines, invoked via `audit_pipeline.py`.
   docstring), only adds plain-language cell comments explaining each flagged decision.
 - They share and mutate the same module-level constants in the common rules engine
   (`first_scripts/first_attempt_v2_prototype.py`), so **they must never be imported into the
-  same Python process** (catalogue_erreurs.md n°41). `audit_pipeline.py` enforces this: the
+  same Python process** (docs/catalogue_erreurs.md n°41). `audit_pipeline.py` enforces this: the
   "comments only" engine always runs in a separate subprocess via
   `audit_commentaires_worker.py`, never imported directly alongside `audit_general`. This is
   also why the two non-regression test files must be run as separate `pytest` invocations.
@@ -145,13 +145,13 @@ post-processes the raw `.xlsx` zip after `wb.save()`:
 - Injects `<x:Anchor>` into `xl/drawings/*.vml`, computed from the REAL column widths/row
   heights of the sheet (via `ws.column_dimensions`/`ws.row_dimensions`, converted with
   XlsxWriter's pixel formulas) — must account for every explicitly-styled neighboring column a
-  wide bubble spans through, not just the comment's own column (catalogue_erreurs.md n°80).
+  wide bubble spans through, not just the comment's own column (docs/catalogue_erreurs.md n°80).
 - Wraps `<t>` in `xl/comments/*.xml` with an explicit `<r><rPr>` run so the font renders as
   fixed Calibri 9pt regardless of the opener's Excel defaults.
 - Single entry point: `corrige_ancrage_apres_sauvegarde(contenu_xlsx, dimensions_feuilles)`,
   called from all 7 real terminal-save call sites (`pretraitement*.py`, `audit_general*.py`,
   `audit_pipeline.py`, `audit_commentaires_worker.py`) right after `wb.save()`. No-op if the
-  workbook has no comments. See catalogue_erreurs.md n°69–81 for the full history of fixes.
+  workbook has no comments. See docs/catalogue_erreurs.md n°69–81 for the full history of fixes.
 
 ## Working efficiently in this repo
 
@@ -159,11 +159,11 @@ post-processes the raw `.xlsx` zip after `wb.save()`:
   ~77 functions. **Never read either in full.** Grep for the specific rule/keyword (French
   domain term, e.g. "conditionnement", "Désignation fournisseur") or function name first, then
   read only that function's range with `offset`/`limit`.
-- Same for `catalogue_erreurs.md` — use its `## Index` (see below), don't read the whole file.
+- Same for `docs/catalogue_erreurs.md` — use its `## Index` (see below), don't read the whole file.
 
 ## Produit séparé — Occit'Alim
 
-`app_occitalim.py` + `pretraitement_occitalim.py` + `mapping_colonnes_occitalim.md` forment un
+`app_occitalim.py` + `pretraitement_occitalim.py` + `docs/mapping_colonnes_occitalim.md` forment un
 produit autonome, demandé explicitement à part du reste (« não quero que ele brigue com o que
 tem dos outros ») : transformer les fichiers Occit'Alim (marketplace régionale Occitanie pour la
 restauration collective — voir `Occit'Atlim/`, contient le seul échantillon fourni à ce jour,
@@ -175,7 +175,7 @@ Règles de ce produit :
   `RDV Ianord - 091126.pdf`), différente de celle de `app.py` (IANORD, bleu).
 - Tout champ sans correspondance fiable côté source est laissé vide, jamais deviné (principe
   explicitement différent de `pretraitement.py`/`traite_origine`, qui devine "France" par
-  défaut) — voir `mapping_colonnes_occitalim.md` pour le détail et les points encore ouverts
+  défaut) — voir `docs/mapping_colonnes_occitalim.md` pour le détail et les points encore ouverts
   (ex. si "Départements Limitrophes" doit aussi compter comme Local).
 - À revalider dès qu'un vrai fichier catalogue (plusieurs centaines de lignes, pas seulement
   l'échantillon "CONSIGNES" à 3 lignes) sera disponible.
@@ -192,7 +192,7 @@ d'audit, comme les autres fichiers qui importent `audit_general` (règle 3 / n°
 
 ## Key reference docs (read before changing related code)
 
-- `catalogue_erreurs.md` — numbered catalogue of every coherence rule coded in the audit
+- `docs/catalogue_erreurs.md` — numbered catalogue of every coherence rule coded in the audit
   engines, each with a real example and the non-regression reference totals on the 7 files in
   `pret_pour_audit/`. This is both the changelog and the spec — a rule not in here isn't
   considered settled. **It's large (1800+ lines): don't read it in full.** It has an `## Index`
@@ -202,13 +202,13 @@ d'audit, comme les autres fichiers qui importent `audit_general` (règle 3 / n°
   numbers a non-regression run must match) live as plain dicts in the 3 test files themselves
   (e.g. `TOTAUX` in `test_non_regression_pretraitement.py`), not in the catalogue — check those
   directly rather than hunting through catalogue history for "the latest number".
-- `format_cible.md` — canonical format schema, column by column.
-- `regles_par_colonne.md` — cross-cutting summary of what each canonical column currently does
+- `docs/format_cible.md` — canonical format schema, column by column.
+- `docs/regles_par_colonne.md` — cross-cutting summary of what each canonical column currently does
   in the audit engines (what gets auto-filled, flagged, left alone), organized by column rather
   than chronologically. Read this before changing an existing audit rule, to know what it
-  actually does today — `catalogue_erreurs.md` has the chronological "why", this has the
+  actually does today — `docs/catalogue_erreurs.md` has the chronological "why", this has the
   current "what". Keep it in sync when a rule described here changes.
-- `mapping_colonnes_a_formater.md` — column mapping decisions per supplier format in
+- `docs/mapping_colonnes_a_formater.md` — column mapping decisions per supplier format in
   `a_formater/`.
-- `detection_format_causes.md` — US-06 status vocabulary (`deja_au_format`/`incomplet`/
+- `docs/detection_format_causes.md` — US-06 status vocabulary (`deja_au_format`/`incomplet`/
   `formatable`/`non_formatable`) and cause catalogue.
